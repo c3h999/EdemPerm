@@ -2,7 +2,6 @@ name: Build & Release IPA
 
 on:
   push:
-    branches: [ main, master ]
     tags: [ 'v*' ]
   workflow_dispatch:
 
@@ -68,8 +67,4 @@ jobs:
         run: |
           gh release create "${GITHUB_REF_NAME}" "${IPA_NAME}" \
             --title "Едем Пермь ${GITHUB_REF_NAME}" \
-            --notes "### Едем Пермь ${GITHUB_REF_NAME}
-
-          Нативное iOS-приложение для отслеживания пермских автобусов **530**, **175** и **153** в реальном времени.
-
-          > **Установка:** скачайте \`${IPA_NAME}\` ниже и установите на iPhone через свой сертификат (ESign, Feather, Scarlet, Sideloadly, AltStore/SideStore). Требуется iOS 17.0+."
+            --notes-file RELEASE_NOTES.md

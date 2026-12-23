@@ -12,6 +12,9 @@ final class BusMapViewModel: ObservableObject {
     @Published var errorMessage: String? = nil
 
     private var pollingTask: Task<Void, Never>?
+    private var interpolationTask: Task<Void, Never>?
+    private var rawBusesByID: [String: BusVehicle] = [:]
+    private var lastFetchAtByID: [String: Date] = [:]
 
     var filteredBuses: [BusVehicle] {
         guard let filter = activeFilter else {
@@ -31,11 +34,23 @@ final class BusMapViewModel: ObservableObject {
 
     func startPolling() {
         stopPolling()
+
+        // Fast 4-second telemetry polling
         pollingTask = Task { [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
                 await self.refresh()
-                try? await Task.sleep(for: .seconds(10))
+                try? await Task.sleep(for: .seconds(4))
+            }
+        }
+
+        // Smooth 1-second dead-reckoning interpolation along speed + course
+        interpolationTask = Task { [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { break }
+                self.advancePredictedPositions()
             }
         }
     }
@@ -43,6 +58,8 @@ final class BusMapViewModel: ObservableObject {
     func stopPolling() {
         pollingTask?.cancel()
         pollingTask = nil
+        interpolationTask?.cancel()
+        interpolationTask = nil
     }
 
     func refresh() async {
@@ -51,13 +68,32 @@ final class BusMapViewModel: ObservableObject {
 
         do {
             let fetched = try await BusTelemetryService.shared.fetchLiveBuses()
-            withAnimation(.easeInOut(duration: 0.35)) {
+            let now = Date()
+
+            var nextRaw: [String: BusVehicle] = [:]
+            var nextFetchTimes: [String: Date] = [:]
+
+            for bus in fetched {
+                nextRaw[bus.id] = bus
+                // Reset prediction anchor when coordinates actually changed or bus is new
+                if let prev = rawBusesByID[bus.id],
+                   abs(prev.latitude - bus.latitude) < 1e-6,
+                   abs(prev.longitude - bus.longitude) < 1e-6 {
+                    nextFetchTimes[bus.id] = lastFetchAtByID[bus.id] ?? now
+                } else {
+                    nextFetchTimes[bus.id] = now
+                }
+            }
+
+            rawBusesByID = nextRaw
+            lastFetchAtByID = nextFetchTimes
+
+            withAnimation(.linear(duration: 0.9)) {
                 self.allBuses = fetched
             }
-            self.lastUpdated = Date()
+            self.lastUpdated = now
             self.errorMessage = nil
 
-            // Keep selection valid if bus disappeared
             if let id = selectedBusID, !fetched.contains(where: { $0.id == id }) {
                 selectedBusID = nil
             }
@@ -65,6 +101,58 @@ final class BusMapViewModel: ObservableObject {
             if !Task.isCancelled {
                 self.errorMessage = "Нет связи с порталом транспорта"
             }
+        }
+    }
+
+    private func advancePredictedPositions() {
+        guard !rawBusesByID.isEmpty else { return }
+        let now = Date()
+        let earthRadiusMeters = 6_371_000.0
+
+        let predicted: [BusVehicle] = rawBusesByID.values.map { raw in
+            // Only extrapolate moving buses with fresh GPS signals
+            let signalAge = now.timeIntervalSince(raw.deviceTime)
+            guard raw.speed >= 4, signalAge < 75 else {
+                return raw
+            }
+
+            let anchor = lastFetchAtByID[raw.id] ?? now
+            let elapsed = min(max(0, now.timeIntervalSince(anchor)), 12.0) // cap at 12s to avoid drift
+            guard elapsed > 0.2 else { return raw }
+
+            let speedMps = Double(raw.speed) / 3.6
+            let distanceMeters = speedMps * elapsed
+
+            let bearingRad = raw.course * .pi / 180.0
+            let latRad = raw.latitude * .pi / 180.0
+
+            let deltaLat = (distanceMeters * cos(bearingRad)) / earthRadiusMeters
+            let deltaLon = (distanceMeters * sin(bearingRad)) / (earthRadiusMeters * max(cos(latRad), 0.1))
+
+            let newLat = raw.latitude + (deltaLat * 180.0 / .pi)
+            let newLon = raw.longitude + (deltaLon * 180.0 / .pi)
+
+            return BusVehicle(
+                id: raw.id,
+                route: raw.route,
+                routeName: raw.routeName,
+                stateNumber: raw.stateNumber,
+                latitude: newLat,
+                longitude: newLon,
+                speed: raw.speed,
+                course: raw.course,
+                deviceTime: raw.deviceTime
+            )
+        }
+        .sorted {
+            if $0.route.number != $1.route.number {
+                return $0.route.number < $1.route.number
+            }
+            return $0.stateNumber < $1.stateNumber
+        }
+
+        withAnimation(.linear(duration: 0.95)) {
+            self.allBuses = predicted
         }
     }
 
