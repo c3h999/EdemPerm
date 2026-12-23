@@ -1,48 +1,88 @@
 import SwiftUI
 import MapKit
 
-/// Direct zero-lag 120fps camera controller talking straight to MKMapView (no SwiftUI rebuild lag on +/-).
+/// Direct zero-lag 120Hz camera controller driving MKMapView.camera in log-distance space
+/// via CADisplayLink so rapid +/- taps compound instantaneously with zero animation restart lag.
 @MainActor
-final class MapCameraController: ObservableObject {
+final class MapCameraController: NSObject, ObservableObject {
     weak var mapView: MKMapView?
-    private var pendingDistance: CLLocationDistance?
-    private var lastZoomTime: CFTimeInterval = 0
+    private var targetDistance: CLLocationDistance?
+    private var zoomDisplayLink: CADisplayLink?
+    private var lastFrameTime: CFTimeInterval = 0
+    private let haptic = UIImpactFeedbackGenerator(style: .light)
+
+    private let minDistance: CLLocationDistance = 180
+    private let maxDistance: CLLocationDistance = 320_000
 
     func zoomIn() {
-        applyZoom(factor: 0.50)
+        applyZoom(factor: 0.45)
     }
 
     func zoomOut() {
-        applyZoom(factor: 2.00)
+        applyZoom(factor: 2.22)
+    }
+
+    func cancelZoomAnimation() {
+        targetDistance = nil
+        zoomDisplayLink?.invalidate()
+        zoomDisplayLink = nil
     }
 
     private func applyZoom(factor: Double) {
         guard let mapView else { return }
-        let now = CACurrentMediaTime()
-        let baseDistance: CLLocationDistance
-        if let pending = pendingDistance, now - lastZoomTime < 0.45 {
-            baseDistance = pending
-        } else {
-            baseDistance = mapView.camera.centerCoordinateDistance
+        haptic.impactOccurred(intensity: 0.6)
+
+        let base = targetDistance ?? mapView.camera.centerCoordinateDistance
+        let next = min(max(base * factor, minDistance), maxDistance)
+        targetDistance = next
+
+        if zoomDisplayLink == nil {
+            lastFrameTime = CACurrentMediaTime()
+            let link = CADisplayLink(target: self, selector: #selector(stepZoom(_:)))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+            link.add(to: .main, forMode: .common)
+            zoomDisplayLink = link
+        }
+    }
+
+    @objc private func stepZoom(_ link: CADisplayLink) {
+        guard let mapView, let target = targetDistance else {
+            cancelZoomAnimation()
+            return
         }
 
-        let targetDistance = min(max(baseDistance * factor, 220), 280_000)
-        pendingDistance = targetDistance
-        lastZoomTime = now
+        let now = CACurrentMediaTime()
+        let dt = min(max(now - lastFrameTime, 0.001), 0.05)
+        lastFrameTime = now
+
+        let current = max(mapView.camera.centerCoordinateDistance, 1.0)
+        let currentLog = log(current)
+        let targetLog = log(target)
+        let diff = targetLog - currentLog
 
         let cam = mapView.camera.copy() as! MKMapCamera
-        cam.centerCoordinateDistance = targetDistance
-        mapView.setCamera(cam, animated: true)
+        if abs(diff) < 0.003 {
+            cam.centerCoordinateDistance = target
+            mapView.camera = cam
+            cancelZoomAnimation()
+            return
+        }
+
+        // Snappy 120Hz exponential decay in log space — instant response on rapid taps
+        let alpha = 1.0 - exp(-dt * 18.0)
+        let nextDistance = exp(currentLog + diff * alpha)
+        cam.centerCoordinateDistance = nextDistance
+        mapView.camera = cam
     }
 
     func setRegion(_ region: MKCoordinateRegion) {
-        pendingDistance = nil
+        cancelZoomAnimation()
         mapView?.setRegion(region, animated: true)
     }
 
     func center(on coordinate: CLLocationCoordinate2D, distance: CLLocationDistance = 2200) {
         guard let mapView else { return }
-        pendingDistance = nil
+        cancelZoomAnimation()
         let cam = mapView.camera.copy() as! MKMapCamera
         cam.centerCoordinate = coordinate
         cam.centerCoordinateDistance = distance
@@ -773,6 +813,16 @@ struct AppleBusMapView: UIViewRepresentable {
                         self.parent.selectedBusID = nil
                         self.parent.selectedStop = stopAnn.stop
                     }
+                }
+            }
+        }
+
+        func mapView(_ mapView: MKMapView, regionWillChangeAnimated animated: Bool) {
+            // If user starts pinching/panning manually, cancel programmatic +/- zoom immediately
+            if let gestureRecognizers = mapView.subviews.first?.gestureRecognizers,
+               gestureRecognizers.contains(where: { $0.state == .began || $0.state == .changed }) {
+                Task { @MainActor in
+                    self.parent.cameraController.cancelZoomAnimation()
                 }
             }
         }

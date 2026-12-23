@@ -191,14 +191,7 @@ struct ContentView: View {
             )
             .ignoresSafeArea()
 
-            // Vertically centered right-edge + / - zoom controls (zero-lag MKMapCamera zoom!)
-            HStack {
-                Spacer()
-                zoomControlPill
-            }
-            .padding(.horizontal, 14)
-
-            // Top filter/weather & bottom action buttons + detail cards
+            // Unified HUD column so + / - zoom pill and bottom buttons NEVER collide when a stop/bus card opens
             VStack(spacing: 8) {
                 routeFilterBar
                     .padding(.horizontal, 14)
@@ -224,14 +217,19 @@ struct ContentView: View {
                     .background(Capsule().fill(Color.red.opacity(0.92)))
                 }
 
-                Spacer()
-
+                // Right-edge controls: + / - stays cleanly centered in available space and glides up smoothly when a card opens
                 HStack {
                     Spacer()
-                    bottomMapButtons
+                    VStack(spacing: 12) {
+                        Spacer(minLength: 4)
+                        zoomControlPill
+                        Spacer(minLength: 10)
+                        bottomMapButtons
+                    }
                 }
                 .padding(.horizontal, 14)
                 .padding(.bottom, (viewModel.selectedBus == nil && selectedStop == nil) ? 64 : 10)
+                .animation(.spring(response: 0.30, dampingFraction: 0.84), value: viewModel.selectedBus != nil || selectedStop != nil)
 
                 if let selected = viewModel.selectedBus {
                     BusDetailCard(
