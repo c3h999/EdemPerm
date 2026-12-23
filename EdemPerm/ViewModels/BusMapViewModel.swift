@@ -4,14 +4,28 @@ import SwiftUI
 
 @MainActor
 final class BusMapViewModel: ObservableObject {
+    private static let savedFilterKey = "savedActiveRouteFilter"
+
     @Published var allBuses: [BusVehicle] = []
-    @Published var activeFilter: TrackedRoute? = nil // nil = Все (530, 175, 153)
+    @Published var activeFilter: TrackedRoute? = nil {
+        didSet {
+            UserDefaults.standard.set(activeFilter?.rawValue ?? "all", forKey: Self.savedFilterKey)
+        }
+    }
     @Published var selectedBusID: String? = nil
     @Published var isLoading: Bool = false
     @Published var lastUpdated: Date? = nil
     @Published var errorMessage: String? = nil
 
     private var pollingTask: Task<Void, Never>?
+
+    init() {
+        if let saved = UserDefaults.standard.string(forKey: Self.savedFilterKey),
+           saved != "all",
+           let route = TrackedRoute(rawValue: saved) {
+            self.activeFilter = route
+        }
+    }
 
     var filteredBuses: [BusVehicle] {
         guard let filter = activeFilter else {

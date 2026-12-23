@@ -872,29 +872,40 @@ struct AppleBusMapView: UIViewRepresentable {
                 return MKOverlayRenderer(overlay: overlay)
             }
 
-            let alpha: CGFloat = line.isHighlighted ? 0.96 : 0.85
+            let alpha: CGFloat = line.isHighlighted ? 0.96 : 0.88
             let innerColor: UIColor
             let casingColor: UIColor
 
-            switch (line.route, line.isToPerm) {
-            case (.r530, true):
-                innerColor = UIColor(red: 0.725, green: 0.835, blue: 1.000, alpha: alpha)
-                casingColor = UIColor(red: 0.114, green: 0.306, blue: 0.847, alpha: alpha)
-            case (.r530, false):
-                innerColor = UIColor(red: 0.114, green: 0.388, blue: 1.000, alpha: alpha)
-                casingColor = UIColor(red: 0.043, green: 0.165, blue: 0.478, alpha: alpha)
-            case (.r175, true):
-                innerColor = UIColor(red: 0.992, green: 0.729, blue: 0.455, alpha: alpha)
-                casingColor = UIColor(red: 0.604, green: 0.204, blue: 0.071, alpha: alpha)
-            case (.r175, false):
-                innerColor = UIColor(red: 0.976, green: 0.451, blue: 0.086, alpha: alpha)
-                casingColor = UIColor(red: 0.486, green: 0.176, blue: 0.071, alpha: alpha)
-            case (.r153, true):
-                innerColor = UIColor(red: 0.525, green: 0.937, blue: 0.675, alpha: alpha)
-                casingColor = UIColor(red: 0.086, green: 0.396, blue: 0.204, alpha: alpha)
-            case (.r153, false):
-                innerColor = UIColor(red: 0.063, green: 0.725, blue: 0.506, alpha: alpha)
-                casingColor = UIColor(red: 0.024, green: 0.373, blue: 0.275, alpha: alpha)
+            if !line.isHighlighted {
+                // In "Все" mode, all routes are rendered in Perm Red (paired light/rich red so opposite directions stay distinct)
+                if line.isToPerm {
+                    innerColor = UIColor(red: 1.000, green: 0.480, blue: 0.500, alpha: alpha)
+                    casingColor = UIColor(red: 0.620, green: 0.060, blue: 0.090, alpha: alpha)
+                } else {
+                    innerColor = UIColor(red: 0.890, green: 0.118, blue: 0.141, alpha: alpha)
+                    casingColor = UIColor(red: 0.430, green: 0.035, blue: 0.055, alpha: alpha)
+                }
+            } else {
+                switch (line.route, line.isToPerm) {
+                case (.r530, true):
+                    innerColor = UIColor(red: 0.725, green: 0.835, blue: 1.000, alpha: alpha)
+                    casingColor = UIColor(red: 0.114, green: 0.306, blue: 0.847, alpha: alpha)
+                case (.r530, false):
+                    innerColor = UIColor(red: 0.114, green: 0.388, blue: 1.000, alpha: alpha)
+                    casingColor = UIColor(red: 0.043, green: 0.165, blue: 0.478, alpha: alpha)
+                case (.r175, true):
+                    innerColor = UIColor(red: 0.992, green: 0.729, blue: 0.455, alpha: alpha)
+                    casingColor = UIColor(red: 0.604, green: 0.204, blue: 0.071, alpha: alpha)
+                case (.r175, false):
+                    innerColor = UIColor(red: 0.976, green: 0.451, blue: 0.086, alpha: alpha)
+                    casingColor = UIColor(red: 0.486, green: 0.176, blue: 0.071, alpha: alpha)
+                case (.r153, true):
+                    innerColor = UIColor(red: 0.525, green: 0.937, blue: 0.675, alpha: alpha)
+                    casingColor = UIColor(red: 0.086, green: 0.396, blue: 0.204, alpha: alpha)
+                case (.r153, false):
+                    innerColor = UIColor(red: 0.063, green: 0.725, blue: 0.506, alpha: alpha)
+                    casingColor = UIColor(red: 0.024, green: 0.373, blue: 0.275, alpha: alpha)
+                }
             }
 
             let innerWidth: CGFloat = line.isHighlighted ? 4.2 : 3.2

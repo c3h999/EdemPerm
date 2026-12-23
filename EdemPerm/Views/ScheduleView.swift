@@ -31,8 +31,8 @@ struct ScheduleSection: Identifiable {
 }
 
 enum ScheduleOrigin: String, CaseIterable, Identifiable {
-    case polazna = "Из Полазны (АК)"
-    case perm = "Из Перми (АВ)"
+    case polazna = "Из Полазны"
+    case perm = "Из Перми"
 
     var id: String { rawValue }
 }
@@ -203,7 +203,7 @@ struct ScheduleView: View {
     private static let polaznaSections: [ScheduleSection] = [
         ScheduleSection(
             title: "Полазна → Пермь",
-            subtitle: "От автокассы Полазны • №530 и №153 (Дивья — Пермь)",
+            subtitle: "От автовокзала Полазны • №530 и №153 (Дивья — Пермь)",
             accentRoute: .r530,
             departures: [
                 .init("05:44", route: .r530),
@@ -241,7 +241,7 @@ struct ScheduleView: View {
         ),
         ScheduleSection(
             title: "Полазна → Пермь (№175)",
-            subtitle: "От автокассы Полазны • маршрут №175",
+            subtitle: "От автовокзала Полазны • маршрут №175",
             accentRoute: .r175,
             departures: [
                 .init("06:20", route: .r175),
@@ -252,7 +252,7 @@ struct ScheduleView: View {
         ),
         ScheduleSection(
             title: "Полазна → Добрянка",
-            subtitle: "От автокассы Полазны • маршрут №530",
+            subtitle: "От автовокзала Полазны • маршрут №530",
             accentRoute: .r530,
             departures: [
                 .init("06:37", route: .r530),
@@ -287,7 +287,7 @@ struct ScheduleView: View {
         ),
         ScheduleSection(
             title: "Полазна → Дивья",
-            subtitle: "От автокассы Полазны • маршрут №153",
+            subtitle: "От автовокзала Полазны • маршрут №153",
             accentRoute: .r153,
             departures: [
                 .init("10:15", route: .r153),
@@ -299,8 +299,8 @@ struct ScheduleView: View {
 
     private static let permSections: [ScheduleSection] = [
         ScheduleSection(
-            title: "Пермь (АВ) → Полазна / Добрянка",
-            subtitle: "Автовокзал, Цирк, пл. Восстания, Машиностроитель, Лодочная станция, Левшино",
+            title: "Пермь → Полазна / Добрянка",
+            subtitle: "От автовокзала Пермь",
             accentRoute: .r530,
             departures: [
                 .init("05:30", route: .r530),

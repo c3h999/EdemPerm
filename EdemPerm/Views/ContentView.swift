@@ -26,6 +26,7 @@ struct ContentView: View {
     @State private var locateBounceCount: Int = 0
     @State private var showUpdateSheet: Bool = false
 
+    @Namespace private var routeFilterAnimation
     private let permRed = Color(red: 0.89, green: 0.118, blue: 0.141)
 
     private var currentTheme: AppThemeOption {
@@ -384,10 +385,16 @@ struct ContentView: View {
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 7)
-            .background(
-                Capsule()
-                    .fill(isActive ? accentColor : Color.white.opacity(0.08))
-            )
+            .background {
+                if isActive {
+                    Capsule()
+                        .fill(accentColor)
+                        .matchedGeometryEffect(id: "ACTIVE_ROUTE_FILTER_PILL", in: routeFilterAnimation)
+                } else {
+                    Capsule()
+                        .fill(Color.white.opacity(0.06))
+                }
+            }
             .contentShape(Capsule())
         }
         .buttonStyle(SpringPressButtonStyle(scale: 0.92))
@@ -445,7 +452,7 @@ struct ContentView: View {
     }
 
     private func selectFilter(_ route: TrackedRoute?) {
-        withAnimation(.easeInOut(duration: 0.25)) {
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
             viewModel.activeFilter = route
             viewModel.selectedBusID = nil
             selectedStop = nil
