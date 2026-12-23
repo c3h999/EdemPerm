@@ -29,7 +29,10 @@ workflows:
             cp -R build/Build/Products/Release-iphoneos/EdemPerm.app Payload/
             zip -r -y "$BITRISE_DEPLOY_DIR/EdemPerm-v${VERSION}.ipa" Payload
             ls -lh "$BITRISE_DEPLOY_DIR/EdemPerm-v${VERSION}.ipa"
-    - deploy-to-bitrise-io@2: {}
+    - deploy-to-bitrise-io@3:
+        inputs:
+        - zip_name: EdemPerm-v0.3.0
+        - is_compress: true
 meta:
   bitrise.io:
     stack: osx-xcode-26.6.x
