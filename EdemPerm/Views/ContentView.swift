@@ -371,28 +371,22 @@ struct ContentView: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Text(title)
-                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                    .font(.system(size: 13.5, weight: isActive ? .bold : .semibold, design: .rounded))
+                    .foregroundStyle(isActive ? Color.white : Color.white.opacity(0.75))
                 Text("\(count)")
                     .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
                     .padding(.horizontal, 5.5)
                     .padding(.vertical, 1.5)
-                    .background(
-                        Capsule()
-                            .fill(isActive ? Color.white.opacity(0.28) : accentColor)
-                    )
-                    .foregroundStyle(.white)
+                    .background(Capsule().fill(accentColor))
             }
-            .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 7)
             .background {
                 if isActive {
                     Capsule()
-                        .fill(accentColor)
+                        .fill(Color.black.opacity(0.38))
                         .matchedGeometryEffect(id: "ACTIVE_ROUTE_FILTER_PILL", in: routeFilterAnimation)
-                } else {
-                    Capsule()
-                        .fill(Color.white.opacity(0.06))
                 }
             }
             .contentShape(Capsule())

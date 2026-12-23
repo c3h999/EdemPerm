@@ -62,12 +62,11 @@ struct ScheduleView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    Picker("Откуда", selection: $selectedOrigin) {
-                        ForEach(ScheduleOrigin.allCases) { origin in
-                            Text(origin.rawValue).tag(origin)
-                        }
-                    }
-                    .pickerStyle(.segmented)
+                    GlassSegmentedControl(
+                        options: ScheduleOrigin.allCases,
+                        selection: $selectedOrigin,
+                        title: { $0.rawValue }
+                    )
                     .padding(.horizontal, 16)
 
                     ForEach(sections) { section in

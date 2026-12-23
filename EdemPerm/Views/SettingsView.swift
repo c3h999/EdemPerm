@@ -17,8 +17,8 @@ struct SettingsView: View {
     private let permRed = Color(red: 0.89, green: 0.118, blue: 0.141)
 
     private var appVersionText: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.4.3"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "7"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.5.0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "8"
         return "\(ver) (\(build))"
     }
 
@@ -27,12 +27,12 @@ struct SettingsView: View {
             List {
                 // Theme section
                 Section("Оформление") {
-                    Picker("Тема приложения", selection: $appThemeRaw) {
-                        ForEach(AppThemeOption.allCases) { option in
-                            Text(option.title).tag(option.rawValue)
-                        }
-                    }
-                    .pickerStyle(.segmented)
+                    GlassSegmentedControl(
+                        options: AppThemeOption.allCases.map(\.rawValue),
+                        selection: $appThemeRaw,
+                        title: { AppThemeOption(rawValue: $0)?.title ?? $0 }
+                    )
+                    .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
                 }
 
                 // Bottom Tab Bar customization
@@ -52,12 +52,12 @@ struct SettingsView: View {
 
                 // Apple Maps section
                 Section("Apple Карты") {
-                    Picker("Стиль карты", selection: $mapStyleRaw) {
-                        ForEach(MapStyleOption.allCases) { style in
-                            Text(style.title).tag(style.rawValue)
-                        }
-                    }
-                    .pickerStyle(.segmented)
+                    GlassSegmentedControl(
+                        options: MapStyleOption.allCases.map(\.rawValue),
+                        selection: $mapStyleRaw,
+                        title: { MapStyleOption(rawValue: $0)?.title ?? $0 }
+                    )
+                    .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
                     .onAppear {
                         let resolved = MapStyleOption.resolved(from: mapStyleRaw)
                         if mapStyleRaw != resolved.rawValue {
