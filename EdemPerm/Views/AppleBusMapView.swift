@@ -29,6 +29,96 @@ private final class DirectionalRoutePolyline: MKPolyline {
     var isHighlighted: Bool = false
 }
 
+/// Draws sleek Yandex-style bordered route ribbons offset perpendicular to travel direction
+/// in screen space so opposite directions ALWAYS appear side-by-side without overlapping at ANY zoom!
+private final class ParallelRoutePolylineRenderer: MKPolylineRenderer {
+    let innerColor: UIColor
+    let casingColor: UIColor
+    let innerWidthPt: CGFloat
+    let casingExtraPt: CGFloat
+    let screenRightOffsetPt: CGFloat
+
+    init(
+        polyline: MKPolyline,
+        innerColor: UIColor,
+        casingColor: UIColor,
+        innerWidthPt: CGFloat,
+        casingExtraPt: CGFloat = 2.6,
+        screenRightOffsetPt: CGFloat = 2.5
+    ) {
+        self.innerColor = innerColor
+        self.casingColor = casingColor
+        self.innerWidthPt = innerWidthPt
+        self.casingExtraPt = casingExtraPt
+        self.screenRightOffsetPt = screenRightOffsetPt
+        super.init(polyline: polyline)
+    }
+
+    override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
+        let count = polyline.pointCount
+        guard count >= 2 else { return }
+
+        let mapPoints = polyline.points()
+        let offsetInRendererUnits = screenRightOffsetPt / zoomScale
+        let casingWidth = (innerWidthPt + casingExtraPt) / zoomScale
+        let innerWidth = innerWidthPt / zoomScale
+
+        // Convert MKMapPoints to renderer CGPoints
+        var pts = [CGPoint]()
+        pts.reserveCapacity(count)
+        for i in 0..<count {
+            pts.append(point(for: mapPoints[i]))
+        }
+
+        // Offset each vertex perpendicularly to the RIGHT of travel direction so opposite lanes sit side-by-side
+        let shiftedPath = CGMutablePath()
+        for i in 0..<count {
+            let pPrev = pts[max(0, i - 1)]
+            let pNext = pts[min(count - 1, i + 1)]
+            let dx = pNext.x - pPrev.x
+            let dy = pNext.y - pPrev.y
+            let len = hypot(dx, dy)
+
+            let shifted: CGPoint
+            if len > 1e-6 {
+                // In CoreGraphics / MKMapPoint (x=East, y=South), right-hand normal of (dx, dy) is (-dy, dx)
+                let nx = -dy / len
+                let ny = dx / len
+                shifted = CGPoint(
+                    x: pts[i].x + nx * offsetInRendererUnits,
+                    y: pts[i].y + ny * offsetInRendererUnits
+                )
+            } else {
+                shifted = pts[i]
+            }
+
+            if i == 0 {
+                shiftedPath.move(to: shifted)
+            } else {
+                shiftedPath.addLine(to: shifted)
+            }
+        }
+
+        context.saveGState()
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+
+        // 1. Dark outer casing
+        context.addPath(shiftedPath)
+        context.setStrokeColor(casingColor.cgColor)
+        context.setLineWidth(casingWidth)
+        context.strokePath()
+
+        // 2. Vibrant inner route ribbon
+        context.addPath(shiftedPath)
+        context.setStrokeColor(innerColor.cgColor)
+        context.setLineWidth(innerWidth)
+        context.strokePath()
+
+        context.restoreGState()
+    }
+}
+
 private final class BusPointAnnotation: NSObject, MKAnnotation {
     let busID: String
     dynamic var coordinate: CLLocationCoordinate2D
@@ -122,9 +212,40 @@ private final class PermBusAnnotationView: MKAnnotationView {
     }
 }
 
-private final class BusStopAnnotationView: MKAnnotationView {
-    private let dotView = UIView()
-    private let innerView = UIView()
+private final class BusStop3DAnnotationView: MKAnnotationView {
+    private var hostingController: UIHostingController<PermBusStop3DView>?
+    private var lastSelected: Bool?
+
+    func configure(isSelected: Bool) {
+        if lastSelected == isSelected, hostingController != nil {
+            return
+        }
+        lastSelected = isSelected
+
+        let root = PermBusStop3DView(isSelected: isSelected)
+        if let host = hostingController {
+            host.rootView = root
+        } else {
+            let host = UIHostingController(rootView: root)
+            host.view.backgroundColor = .clear
+            host.view.isUserInteractionEnabled = false
+            addSubview(host.view)
+            hostingController = host
+        }
+
+        let size = CGSize(width: 32, height: 32)
+        hostingController?.view.frame = CGRect(origin: .zero, size: size)
+        self.frame = CGRect(origin: .zero, size: size)
+        self.centerOffset = CGPoint(x: 0, y: -4)
+        self.backgroundColor = .clear
+        self.canShowCallout = false
+        self.displayPriority = .defaultLow
+        self.zPriority = isSelected ? .defaultSelected : .min
+    }
+}
+
+private final class MinimalUserAnnotationView: MKAnnotationView {
+    private var hostingController: UIHostingController<MinimalUserPersonView>?
 
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
@@ -137,31 +258,20 @@ private final class BusStopAnnotationView: MKAnnotationView {
     }
 
     private func setup() {
-        backgroundColor = .clear
-        canShowCallout = false
-        displayPriority = .defaultLow
-        zPriority = .min
+        let host = UIHostingController(rootView: MinimalUserPersonView())
+        host.view.backgroundColor = .clear
+        host.view.isUserInteractionEnabled = false
+        let size = CGSize(width: 36, height: 36)
+        host.view.frame = CGRect(origin: .zero, size: size)
+        addSubview(host.view)
+        hostingController = host
 
-        dotView.backgroundColor = .white
-        dotView.layer.shadowColor = UIColor.black.cgColor
-        dotView.layer.shadowOpacity = 0.28
-        dotView.layer.shadowRadius = 2
-        dotView.layer.shadowOffset = CGSize(width: 0, height: 1)
-
-        innerView.backgroundColor = UIColor(red: 0.89, green: 0.118, blue: 0.141, alpha: 1.0)
-        dotView.addSubview(innerView)
-        addSubview(dotView)
-    }
-
-    func configure(isSelected: Bool) {
-        let outerSize: CGFloat = isSelected ? 20 : 14
-        let innerSize: CGFloat = isSelected ? 12 : 8
-        frame = CGRect(x: 0, y: 0, width: 28, height: 28)
-        dotView.frame = CGRect(x: (28 - outerSize) / 2, y: (28 - outerSize) / 2, width: outerSize, height: outerSize)
-        dotView.layer.cornerRadius = outerSize / 2
-        innerView.frame = CGRect(x: (outerSize - innerSize) / 2, y: (outerSize - innerSize) / 2, width: innerSize, height: innerSize)
-        innerView.layer.cornerRadius = innerSize / 2
-        zPriority = isSelected ? .defaultSelected : .min
+        self.frame = CGRect(origin: .zero, size: size)
+        self.centerOffset = CGPoint(x: 0, y: -4)
+        self.backgroundColor = .clear
+        self.canShowCallout = false
+        self.displayPriority = .required
+        self.zPriority = .defaultSelected
     }
 }
 
@@ -305,7 +415,6 @@ struct AppleBusMapView: UIViewRepresentable {
             displayLink = nil
         }
 
-        // Offset bus ~5m to the right-hand lane along its heading so it drives on its lane
         private func rightLaneCoordinate(lat: Double, lon: Double, course: Double) -> CLLocationCoordinate2D {
             let meters = 5.0
             let earthRadius = 6_371_000.0
@@ -333,7 +442,6 @@ struct AppleBusMapView: UIViewRepresentable {
             for (id, var state) in smoothedByID {
                 guard let ann = busAnnotationsByID[id] else { continue }
 
-                // Continuous smooth dead-reckoning along speed + course (capped at 10s so stopped buses never drift)
                 let elapsedSincePing = now - state.anchorTime
                 if state.signalFresh && state.speedMps > 0.9 && elapsedSincePing < 10.0 {
                     let dist = state.speedMps * dt
@@ -343,7 +451,6 @@ struct AppleBusMapView: UIViewRepresentable {
                     state.targetLon += (dist * sin(rad) / (earthRadius * max(cos(latRad), 0.1))) * (180.0 / .pi)
                 }
 
-                // Exponentially smooth current position & heading toward target every 120Hz frame
                 state.currentLat += (state.targetLat - state.currentLat) * posAlpha
                 state.currentLon += (state.targetLon - state.currentLon) * posAlpha
 
@@ -404,7 +511,7 @@ struct AppleBusMapView: UIViewRepresentable {
 
             for stop in stops {
                 if let existing = stopAnnotationsByID[stop.id] {
-                    if let view = mapView.view(for: existing) as? BusStopAnnotationView {
+                    if let view = mapView.view(for: existing) as? BusStop3DAnnotationView {
                         view.configure(isSelected: stop.id == selectedStopID)
                     }
                 } else {
@@ -434,7 +541,6 @@ struct AppleBusMapView: UIViewRepresentable {
                     existingAnn.bus = bus
                     let moved = abs(state.lastRawLat - bus.latitude) > 1e-6 || abs(state.lastRawLon - bus.longitude) > 1e-6
                     if moved {
-                        // Snap only if teleported > 1.5 km; otherwise glide smoothly
                         let distMeters = CLLocation(latitude: state.currentLat, longitude: state.currentLon)
                             .distance(from: CLLocation(latitude: bus.latitude, longitude: bus.longitude))
                         if distMeters > 1500 {
@@ -488,33 +594,55 @@ struct AppleBusMapView: UIViewRepresentable {
             guard let line = overlay as? DirectionalRoutePolyline else {
                 return MKOverlayRenderer(overlay: overlay)
             }
-            let renderer = MKPolylineRenderer(polyline: line)
-            let alpha: CGFloat = line.isHighlighted ? 0.92 : 0.72
-            let uiColor: UIColor
+
+            let alpha: CGFloat = line.isHighlighted ? 0.96 : 0.85
+            let innerColor: UIColor
+            let casingColor: UIColor
 
             switch (line.route, line.isToPerm) {
             case (.r530, true):
-                uiColor = UIColor(red: 0.145, green: 0.388, blue: 0.922, alpha: alpha)
+                // Yandex-style light icy blue (в Пермь) + deep royal casing
+                innerColor = UIColor(red: 0.725, green: 0.835, blue: 1.000, alpha: alpha)
+                casingColor = UIColor(red: 0.114, green: 0.306, blue: 0.847, alpha: alpha)
             case (.r530, false):
-                uiColor = UIColor(red: 0.024, green: 0.714, blue: 0.831, alpha: alpha)
+                // Yandex-style vivid royal blue (из Перми -> Добрянка) + dark navy casing
+                innerColor = UIColor(red: 0.114, green: 0.388, blue: 1.000, alpha: alpha)
+                casingColor = UIColor(red: 0.043, green: 0.165, blue: 0.478, alpha: alpha)
             case (.r175, true):
-                uiColor = UIColor(red: 0.918, green: 0.345, blue: 0.047, alpha: alpha)
+                innerColor = UIColor(red: 0.992, green: 0.729, blue: 0.455, alpha: alpha)
+                casingColor = UIColor(red: 0.604, green: 0.204, blue: 0.071, alpha: alpha)
             case (.r175, false):
-                uiColor = UIColor(red: 0.961, green: 0.620, blue: 0.043, alpha: alpha)
+                innerColor = UIColor(red: 0.976, green: 0.451, blue: 0.086, alpha: alpha)
+                casingColor = UIColor(red: 0.486, green: 0.176, blue: 0.071, alpha: alpha)
             case (.r153, true):
-                uiColor = UIColor(red: 0.086, green: 0.639, blue: 0.290, alpha: alpha)
+                innerColor = UIColor(red: 0.525, green: 0.937, blue: 0.675, alpha: alpha)
+                casingColor = UIColor(red: 0.086, green: 0.396, blue: 0.204, alpha: alpha)
             case (.r153, false):
-                uiColor = UIColor(red: 0.063, green: 0.725, blue: 0.506, alpha: alpha)
+                innerColor = UIColor(red: 0.063, green: 0.725, blue: 0.506, alpha: alpha)
+                casingColor = UIColor(red: 0.024, green: 0.373, blue: 0.275, alpha: alpha)
             }
 
-            renderer.strokeColor = uiColor
-            renderer.lineWidth = line.isHighlighted ? 4.2 : 3.2
-            renderer.lineCap = .round
-            renderer.lineJoin = .round
-            return renderer
+            let innerWidth: CGFloat = line.isHighlighted ? 4.2 : 3.2
+            let offsetPt: CGFloat = line.isHighlighted ? 3.2 : 2.5
+
+            return ParallelRoutePolylineRenderer(
+                polyline: line,
+                innerColor: innerColor,
+                casingColor: casingColor,
+                innerWidthPt: innerWidth,
+                casingExtraPt: 2.6,
+                screenRightOffsetPt: offsetPt
+            )
         }
 
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+            if annotation is MKUserLocation {
+                let id = "MinimalUserPerson"
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? MinimalUserAnnotationView)
+                    ?? MinimalUserAnnotationView(annotation: annotation, reuseIdentifier: id)
+                view.annotation = annotation
+                return view
+            }
             if let busAnn = annotation as? BusPointAnnotation {
                 let id = "Perm3DBusMarker"
                 let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? PermBusAnnotationView)
@@ -525,9 +653,9 @@ struct AppleBusMapView: UIViewRepresentable {
                 return view
             }
             if let stopAnn = annotation as? StopPointAnnotation {
-                let id = "PermStopMarker"
-                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? BusStopAnnotationView)
-                    ?? BusStopAnnotationView(annotation: stopAnn, reuseIdentifier: id)
+                let id = "Perm3DStopMarker"
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? BusStop3DAnnotationView)
+                    ?? BusStop3DAnnotationView(annotation: stopAnn, reuseIdentifier: id)
                 view.annotation = stopAnn
                 view.configure(isSelected: stopAnn.stop.id == parent.selectedStop?.id)
                 return view
@@ -537,6 +665,8 @@ struct AppleBusMapView: UIViewRepresentable {
 
         func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
             mapView.deselectAnnotation(view.annotation, animated: false)
+            guard !(view.annotation is MKUserLocation) else { return }
+
             let generator = UIImpactFeedbackGenerator(style: .light)
             generator.impactOccurred()
 
