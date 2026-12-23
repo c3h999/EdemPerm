@@ -2,7 +2,6 @@ import SwiftUI
 
 enum AppTab: String, CaseIterable, Identifiable {
     case map
-    case routes
     case schedule
     case settings
 
@@ -11,7 +10,6 @@ enum AppTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .map: return "Карта"
-        case .routes: return "Маршруты"
         case .schedule: return "Расписание"
         case .settings: return "Настройки"
         }
@@ -20,7 +18,6 @@ enum AppTab: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .map: return "map.fill"
-        case .routes: return "bus.fill"
         case .schedule: return "clock.fill"
         case .settings: return "gearshape.fill"
         }
@@ -29,23 +26,22 @@ enum AppTab: String, CaseIterable, Identifiable {
 
 struct BottomTabBar: View {
     @Binding var selectedTab: AppTab
-    let activeBusCount: Int
+    let visibleTabs: [AppTab]
 
     @Namespace private var tabAnimation
     @State private var tapCounts: [AppTab: Int] = [:]
 
-    private let permRed = Color(red: 0.92, green: 0.16, blue: 0.19)
-
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(AppTab.allCases) { tab in
+            ForEach(visibleTabs) { tab in
                 tabButton(for: tab)
             }
         }
-        .padding(.horizontal, 5)
+        .padding(.horizontal, 6)
         .padding(.vertical, 5)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: visibleTabs.count <= 2 ? 260 : .infinity)
         .liquidGlassCapsule()
+        .animation(.spring(response: 0.34, dampingFraction: 0.80), value: visibleTabs)
     }
 
     private func tabButton(for tab: AppTab) -> some View {
@@ -59,22 +55,10 @@ struct BottomTabBar: View {
             }
         } label: {
             VStack(spacing: 2.5) {
-                ZStack(alignment: .topTrailing) {
-                    Image(systemName: tab.icon)
-                        .font(.system(size: 19, weight: .semibold))
-                        .frame(height: 22)
-                        .symbolEffect(.bounce, value: bounceCount)
-
-                    if tab == .routes && activeBusCount > 0 {
-                        Text("\(activeBusCount)")
-                            .font(.system(size: 10, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(permRed))
-                            .offset(x: 11, y: -5)
-                    }
-                }
+                Image(systemName: tab.icon)
+                    .font(.system(size: 19, weight: .semibold))
+                    .frame(height: 22)
+                    .symbolEffect(.bounce, value: bounceCount)
 
                 Text(tab.title)
                     .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))

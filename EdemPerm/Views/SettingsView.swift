@@ -5,6 +5,9 @@ struct SettingsView: View {
     @AppStorage("mapStyle") private var mapStyleRaw: String = MapStyleOption.standard.rawValue
     @AppStorage("showRouteLines") private var showRouteLines: Bool = true
     @AppStorage("showBusStops") private var showBusStops: Bool = true
+    @AppStorage("showWeatherPill") private var showWeatherPill: Bool = true
+    @AppStorage("showMapTab") private var showMapTab: Bool = true
+    @AppStorage("showScheduleTab") private var showScheduleTab: Bool = true
     @AppStorage("selectedAppIcon") private var selectedIconRaw: String = AppIconOption.primary.rawValue
 
     @ObservedObject private var updateService = UpdateService.shared
@@ -14,8 +17,8 @@ struct SettingsView: View {
     private let permRed = Color(red: 0.89, green: 0.118, blue: 0.141)
 
     private var appVersionText: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.3.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "3"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.4.0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "4"
         return "\(ver) (\(build))"
     }
 
@@ -32,6 +35,21 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                 }
 
+                // Bottom Tab Bar customization
+                Section {
+                    Toggle("Вкладка «Карта»", isOn: $showMapTab)
+                        .tint(permRed)
+                        .disabled(!showScheduleTab)
+
+                    Toggle("Вкладка «Расписание»", isOn: $showScheduleTab)
+                        .tint(permRed)
+                        .disabled(!showMapTab)
+                } header: {
+                    Text("Нижний таббар")
+                } footer: {
+                    Text("Нижняя панель автоматически адаптируется под выбранные вкладки. Вкладка «Настройки» всегда остаётся доступной.")
+                }
+
                 // Apple Maps section
                 Section("Apple Карты") {
                     Picker("Стиль карты", selection: $mapStyleRaw) {
@@ -44,6 +62,9 @@ struct SettingsView: View {
                         .tint(permRed)
 
                     Toggle("Показывать остановки", isOn: $showBusStops)
+                        .tint(permRed)
+
+                    Toggle("Показывать погоду на карте", isOn: $showWeatherPill)
                         .tint(permRed)
                 }
 

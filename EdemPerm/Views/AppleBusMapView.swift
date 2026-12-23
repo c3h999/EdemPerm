@@ -1,25 +1,52 @@
 import SwiftUI
 import MapKit
 
-enum MapCameraCommand: Equatable {
-    case zoomIn
-    case zoomOut
-    case setRegion(MKCoordinateRegion)
-    case centerOn(CLLocationCoordinate2D, Double)
+/// Direct zero-lag 120fps camera controller talking straight to MKMapView (no SwiftUI rebuild lag on +/-).
+@MainActor
+final class MapCameraController: ObservableObject {
+    weak var mapView: MKMapView?
+    private var pendingDistance: CLLocationDistance?
+    private var lastZoomTime: CFTimeInterval = 0
 
-    static func == (lhs: MapCameraCommand, rhs: MapCameraCommand) -> Bool {
-        switch (lhs, rhs) {
-        case (.zoomIn, .zoomIn), (.zoomOut, .zoomOut):
-            return true
-        case let (.setRegion(a), .setRegion(b)):
-            return a.center.latitude == b.center.latitude &&
-                a.center.longitude == b.center.longitude &&
-                a.span.latitudeDelta == b.span.latitudeDelta
-        case let (.centerOn(a, da), .centerOn(b, db)):
-            return a.latitude == b.latitude && a.longitude == b.longitude && da == db
-        default:
-            return false
+    func zoomIn() {
+        applyZoom(factor: 0.50)
+    }
+
+    func zoomOut() {
+        applyZoom(factor: 2.00)
+    }
+
+    private func applyZoom(factor: Double) {
+        guard let mapView else { return }
+        let now = CACurrentMediaTime()
+        let baseDistance: CLLocationDistance
+        if let pending = pendingDistance, now - lastZoomTime < 0.45 {
+            baseDistance = pending
+        } else {
+            baseDistance = mapView.camera.centerCoordinateDistance
         }
+
+        let targetDistance = min(max(baseDistance * factor, 220), 280_000)
+        pendingDistance = targetDistance
+        lastZoomTime = now
+
+        let cam = mapView.camera.copy() as! MKMapCamera
+        cam.centerCoordinateDistance = targetDistance
+        mapView.setCamera(cam, animated: true)
+    }
+
+    func setRegion(_ region: MKCoordinateRegion) {
+        pendingDistance = nil
+        mapView?.setRegion(region, animated: true)
+    }
+
+    func center(on coordinate: CLLocationCoordinate2D, distance: CLLocationDistance = 2200) {
+        guard let mapView else { return }
+        pendingDistance = nil
+        let cam = mapView.camera.copy() as! MKMapCamera
+        cam.centerCoordinate = coordinate
+        cam.centerCoordinateDistance = distance
+        mapView.setCamera(cam, animated: true)
     }
 }
 
@@ -29,8 +56,8 @@ private final class DirectionalRoutePolyline: MKPolyline {
     var isHighlighted: Bool = false
 }
 
-/// Draws sleek Yandex-style bordered route ribbons offset perpendicular to travel direction
-/// in screen space so opposite directions ALWAYS appear side-by-side without overlapping at ANY zoom!
+/// Draws sleek bordered route ribbons offset perpendicular to travel direction in screen space
+/// so opposite directions ALWAYS appear side-by-side without overlapping at ANY zoom!
 private final class ParallelRoutePolylineRenderer: MKPolylineRenderer {
     let innerColor: UIColor
     let casingColor: UIColor
@@ -63,14 +90,12 @@ private final class ParallelRoutePolylineRenderer: MKPolylineRenderer {
         let casingWidth = (innerWidthPt + casingExtraPt) / zoomScale
         let innerWidth = innerWidthPt / zoomScale
 
-        // Convert MKMapPoints to renderer CGPoints
         var pts = [CGPoint]()
         pts.reserveCapacity(count)
         for i in 0..<count {
             pts.append(point(for: mapPoints[i]))
         }
 
-        // Offset each vertex perpendicularly to the RIGHT of travel direction so opposite lanes sit side-by-side
         let shiftedPath = CGMutablePath()
         for i in 0..<count {
             let pPrev = pts[max(0, i - 1)]
@@ -81,7 +106,6 @@ private final class ParallelRoutePolylineRenderer: MKPolylineRenderer {
 
             let shifted: CGPoint
             if len > 1e-6 {
-                // In CoreGraphics / MKMapPoint (x=East, y=South), right-hand normal of (dx, dy) is (-dy, dx)
                 let nx = -dy / len
                 let ny = dx / len
                 shifted = CGPoint(
@@ -103,13 +127,11 @@ private final class ParallelRoutePolylineRenderer: MKPolylineRenderer {
         context.setLineCap(.round)
         context.setLineJoin(.round)
 
-        // 1. Dark outer casing
         context.addPath(shiftedPath)
         context.setStrokeColor(casingColor.cgColor)
         context.setLineWidth(casingWidth)
         context.strokePath()
 
-        // 2. Vibrant inner route ribbon
         context.addPath(shiftedPath)
         context.setStrokeColor(innerColor.cgColor)
         context.setLineWidth(innerWidth)
@@ -233,7 +255,7 @@ private final class BusStop3DAnnotationView: MKAnnotationView {
             hostingController = host
         }
 
-        let size = CGSize(width: 32, height: 32)
+        let size = CGSize(width: 30, height: 30)
         hostingController?.view.frame = CGRect(origin: .zero, size: size)
         self.frame = CGRect(origin: .zero, size: size)
         self.centerOffset = CGPoint(x: 0, y: -4)
@@ -261,13 +283,14 @@ private final class MinimalUserAnnotationView: MKAnnotationView {
         let host = UIHostingController(rootView: MinimalUserPersonView())
         host.view.backgroundColor = .clear
         host.view.isUserInteractionEnabled = false
-        let size = CGSize(width: 36, height: 36)
+        let size = CGSize(width: 30, height: 36)
         host.view.frame = CGRect(origin: .zero, size: size)
         addSubview(host.view)
         hostingController = host
 
         self.frame = CGRect(origin: .zero, size: size)
-        self.centerOffset = CGPoint(x: 0, y: -4)
+        // Anchor pin tip cleanly on exact GPS point
+        self.centerOffset = CGPoint(x: 0, y: -12)
         self.backgroundColor = .clear
         self.canShowCallout = false
         self.displayPriority = .required
@@ -281,10 +304,9 @@ struct AppleBusMapView: UIViewRepresentable {
     let stops: [BusStop]
     let visibleRoutes: [TrackedRoute]
     let isSingleRouteFiltered: Bool
+    let cameraController: MapCameraController
     @Binding var selectedBusID: String?
     @Binding var selectedStop: BusStop?
-    let cameraCommand: MapCameraCommand?
-    let commandID: Int
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -300,6 +322,7 @@ struct AppleBusMapView: UIViewRepresentable {
         mapView.isRotateEnabled = true
         mapView.isPitchEnabled = true
         mapView.setRegion(BusMapViewModel.defaultRegion, animated: false)
+        cameraController.mapView = mapView
         context.coordinator.attach(mapView: mapView)
         context.coordinator.hideAttributionSubviews(in: mapView)
         return mapView
@@ -307,34 +330,13 @@ struct AppleBusMapView: UIViewRepresentable {
 
     func updateUIView(_ mapView: MKMapView, context: Context) {
         context.coordinator.parent = self
+        if cameraController.mapView !== mapView {
+            cameraController.mapView = mapView
+        }
         context.coordinator.hideAttributionSubviews(in: mapView)
 
         if mapView.mapType != styleOption.mkMapType {
             mapView.mapType = styleOption.mkMapType
-        }
-
-        if context.coordinator.lastCommandID != commandID, let cmd = cameraCommand {
-            context.coordinator.lastCommandID = commandID
-            switch cmd {
-            case .zoomIn:
-                var region = mapView.region
-                region.span.latitudeDelta = max(region.span.latitudeDelta * 0.5, 0.0025)
-                region.span.longitudeDelta = max(region.span.longitudeDelta * 0.5, 0.0025)
-                mapView.setRegion(region, animated: true)
-            case .zoomOut:
-                var region = mapView.region
-                region.span.latitudeDelta = min(region.span.latitudeDelta * 2.0, 2.5)
-                region.span.longitudeDelta = min(region.span.longitudeDelta * 2.0, 2.5)
-                mapView.setRegion(region, animated: true)
-            case .setRegion(let region):
-                mapView.setRegion(region, animated: true)
-            case .centerOn(let coord, let delta):
-                let region = MKCoordinateRegion(
-                    center: coord,
-                    span: MKCoordinateSpan(latitudeDelta: delta, longitudeDelta: delta)
-                )
-                mapView.setRegion(region, animated: true)
-            }
         }
 
         context.coordinator.updateRoutePolylines(
@@ -362,7 +364,6 @@ struct AppleBusMapView: UIViewRepresentable {
 
     final class Coordinator: NSObject, MKMapViewDelegate {
         var parent: AppleBusMapView
-        var lastCommandID: Int = -1
         private weak var mapView: MKMapView?
         private var displayLink: CADisplayLink?
         private var lastTickTime: CFTimeInterval = 0
@@ -601,11 +602,9 @@ struct AppleBusMapView: UIViewRepresentable {
 
             switch (line.route, line.isToPerm) {
             case (.r530, true):
-                // Yandex-style light icy blue (в Пермь) + deep royal casing
                 innerColor = UIColor(red: 0.725, green: 0.835, blue: 1.000, alpha: alpha)
                 casingColor = UIColor(red: 0.114, green: 0.306, blue: 0.847, alpha: alpha)
             case (.r530, false):
-                // Yandex-style vivid royal blue (из Перми -> Добрянка) + dark navy casing
                 innerColor = UIColor(red: 0.114, green: 0.388, blue: 1.000, alpha: alpha)
                 casingColor = UIColor(red: 0.043, green: 0.165, blue: 0.478, alpha: alpha)
             case (.r175, true):
