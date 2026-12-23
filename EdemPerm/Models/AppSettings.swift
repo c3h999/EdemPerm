@@ -26,25 +26,55 @@ enum AppThemeOption: String, CaseIterable, Identifiable {
 }
 
 enum MapStyleOption: String, CaseIterable, Identifiable {
-    case standard
+    case light
+    case dark
     case hybrid
-    case imagery
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .standard: return "Apple Схема"
-        case .hybrid: return "Apple Гибрид"
-        case .imagery: return "Apple Спутник"
+        case .light: return "Светлая"
+        case .dark: return "Тёмная"
+        case .hybrid: return "Гибрид"
         }
     }
 
-    var mkMapType: MKMapType {
+    var mapConfiguration: MKMapConfiguration {
         switch self {
-        case .standard: return .standard
-        case .hybrid: return .hybridFlyover
-        case .imagery: return .satelliteFlyover
+        case .light, .dark:
+            let config = MKStandardMapConfiguration(elevationStyle: .flat)
+            config.pointOfInterestFilter = .includingAll
+            return config
+        case .hybrid:
+            let config = MKHybridMapConfiguration(elevationStyle: .flat)
+            config.pointOfInterestFilter = .includingAll
+            return config
+        }
+    }
+
+    var mapInterfaceStyle: UIUserInterfaceStyle {
+        switch self {
+        case .light: return .light
+        case .dark, .hybrid: return .dark
+        }
+    }
+
+    var minZoomDistance: CLLocationDistance {
+        switch self {
+        case .light, .dark: return 180
+        case .hybrid: return 450
+        }
+    }
+
+    static func resolved(from raw: String) -> MapStyleOption {
+        if let exact = MapStyleOption(rawValue: raw) {
+            return exact
+        }
+        switch raw {
+        case "imagery": return .hybrid
+        case "standard": return .light
+        default: return .light
         }
     }
 }

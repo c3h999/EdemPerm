@@ -10,7 +10,7 @@ struct ContentView: View {
     @Environment(\.openURL) private var openURL
 
     @AppStorage("appTheme") private var appThemeRaw: String = AppThemeOption.auto.rawValue
-    @AppStorage("mapStyle") private var mapStyleRaw: String = MapStyleOption.standard.rawValue
+    @AppStorage("mapStyle") private var mapStyleRaw: String = MapStyleOption.light.rawValue
     @AppStorage("showRouteLines") private var showRouteLines: Bool = true
     @AppStorage("showBusStops") private var showBusStops: Bool = true
     @AppStorage("showWeatherPill") private var showWeatherPill: Bool = true
@@ -33,7 +33,7 @@ struct ContentView: View {
     }
 
     private var currentMapStyle: MapStyleOption {
-        MapStyleOption(rawValue: mapStyleRaw) ?? .standard
+        MapStyleOption.resolved(from: mapStyleRaw)
     }
 
     private var visibleTabs: [AppTab] {

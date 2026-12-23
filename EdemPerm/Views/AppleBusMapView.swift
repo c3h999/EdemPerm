@@ -11,7 +11,7 @@ final class MapCameraController: NSObject, ObservableObject {
     private var lastFrameTime: CFTimeInterval = 0
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
-    private let minDistance: CLLocationDistance = 180
+    var minDistance: CLLocationDistance = 180
     private let maxDistance: CLLocationDistance = 320_000
 
     func zoomIn() {
@@ -398,7 +398,110 @@ private final class BusStop3DAnnotationView: MKAnnotationView {
 }
 
 private final class MinimalUserAnnotationView: MKAnnotationView {
-    private var hostingController: UIHostingController<MinimalUserPersonView>?
+    // Pure CoreGraphics @3x pin image so UIHostingController safe-area insets NEVER shift the GPS position on zoom!
+    // Canvas: 32x34 pt; pin tip sits at EXACTLY (16, 30) -> centerOffset = (0, -(30 - 17)) = (0, -13).
+    private static let pinTipY: CGFloat = 30.0
+    private static let canvasSize = CGSize(width: 32, height: 34)
+    private static let pinImage: UIImage = renderUserPinImage()
+
+    private let pulseLayer = CAShapeLayer()
+
+    private static func renderUserPinImage() -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3.0
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: canvasSize, format: format)
+
+        return renderer.image { ctx in
+            let cg = ctx.cgContext
+            let cx = canvasSize.width / 2.0
+            let pinW: CGFloat = 22.0
+            let r: CGFloat = pinW * 0.46 // 10.12
+            let cy: CGFloat = 12.2
+            let tipY: CGFloat = pinTipY
+
+            // Subtle ground dot shadow right at the exact GPS tip
+            cg.setFillColor(UIColor.black.withAlphaComponent(0.32).cgColor)
+            cg.fillEllipse(in: CGRect(x: cx - 5.5, y: tipY - 2.2, width: 11.0, height: 4.4))
+
+            // Teardrop silhouette path with tip strictly at (cx, tipY)
+            let startAngle = CGFloat(32.0 * .pi / 180.0)
+            let endAngle = CGFloat(148.0 * .pi / 180.0)
+            let lx = cx + r * cos(endAngle)
+            let ly = cy + r * sin(endAngle)
+
+            let teardrop = CGMutablePath()
+            teardrop.addArc(
+                center: CGPoint(x: cx, y: cy),
+                radius: r,
+                startAngle: endAngle,
+                endAngle: startAngle,
+                clockwise: false
+            )
+            teardrop.addCurve(
+                to: CGPoint(x: cx, y: tipY),
+                control1: CGPoint(x: cx + r * 0.56, y: cy + r * 1.05),
+                control2: CGPoint(x: cx + r * 0.14, y: tipY - r * 0.14)
+            )
+            teardrop.addCurve(
+                to: CGPoint(x: lx, y: ly),
+                control1: CGPoint(x: cx - r * 0.14, y: tipY - r * 0.14),
+                control2: CGPoint(x: cx - r * 0.56, y: cy + r * 1.05)
+            )
+            teardrop.closeSubpath()
+
+            // Drop shadow + Perm red gradient fill
+            cg.saveGState()
+            cg.setShadow(offset: CGSize(width: 0, height: 1.5), blur: 2.5, color: UIColor.black.withAlphaComponent(0.35).cgColor)
+            cg.addPath(teardrop)
+            cg.setFillColor(UIColor(red: 0.89, green: 0.118, blue: 0.141, alpha: 1.0).cgColor)
+            cg.fillPath()
+            cg.restoreGState()
+
+            cg.saveGState()
+            cg.addPath(teardrop)
+            cg.clip()
+            let colors = [
+                UIColor(red: 0.96, green: 0.17, blue: 0.21, alpha: 1.0).cgColor,
+                UIColor(red: 0.72, green: 0.06, blue: 0.10, alpha: 1.0).cgColor
+            ] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+                cg.drawLinearGradient(
+                    gradient,
+                    start: CGPoint(x: cx - r, y: cy - r),
+                    end: CGPoint(x: cx + r, y: tipY),
+                    options: []
+                )
+            }
+            cg.restoreGState()
+
+            // Crisp white outer stroke
+            cg.addPath(teardrop)
+            cg.setStrokeColor(UIColor.white.cgColor)
+            cg.setLineWidth(1.7)
+            cg.strokePath()
+
+            // White inner circle
+            let innerR: CGFloat = 6.7
+            let innerRect = CGRect(x: cx - innerR, y: cy - innerR, width: innerR * 2, height: innerR * 2)
+            cg.setFillColor(UIColor.white.cgColor)
+            cg.fillEllipse(in: innerRect)
+
+            // Minimalist Perm-red person silhouette clipped inside the white circle
+            cg.saveGState()
+            cg.addEllipse(in: innerRect)
+            cg.clip()
+
+            let deepRed = UIColor(red: 0.72, green: 0.06, blue: 0.10, alpha: 1.0).cgColor
+            cg.setFillColor(deepRed)
+            // Head
+            let headR: CGFloat = 2.55
+            cg.fillEllipse(in: CGRect(x: cx - headR, y: cy - 4.3, width: headR * 2, height: headR * 2))
+            // Shoulders arc
+            cg.fillEllipse(in: CGRect(x: cx - 5.4, y: cy + 1.4, width: 10.8, height: 7.4))
+            cg.restoreGState()
+        }
+    }
 
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
@@ -411,21 +514,44 @@ private final class MinimalUserAnnotationView: MKAnnotationView {
     }
 
     private func setup() {
-        let host = UIHostingController(rootView: MinimalUserPersonView())
-        host.view.backgroundColor = .clear
-        host.view.isUserInteractionEnabled = false
-        let size = CGSize(width: 30, height: 36)
-        host.view.frame = CGRect(origin: .zero, size: size)
-        addSubview(host.view)
-        hostingController = host
-
-        self.frame = CGRect(origin: .zero, size: size)
-        // Anchor pin tip cleanly on exact GPS point
-        self.centerOffset = CGPoint(x: 0, y: -12)
+        self.image = Self.pinImage
+        self.bounds = CGRect(origin: .zero, size: Self.canvasSize)
+        // Pin tip is at y = 30.0 in a 34.0-tall view (center y = 17.0) => exact offset = -(30 - 17) = -13.0
+        self.centerOffset = CGPoint(x: 0, y: -(Self.pinTipY - Self.canvasSize.height / 2.0))
         self.backgroundColor = .clear
         self.canShowCallout = false
         self.displayPriority = .required
         self.zPriority = .defaultSelected
+
+        // Subtle GPS pulse ring centered STRICTLY at the pin tip (16, 30)
+        let ringRect = CGRect(x: -9, y: -4.5, width: 18, height: 9)
+        pulseLayer.path = UIBezierPath(ovalIn: ringRect).cgPath
+        pulseLayer.position = CGPoint(x: Self.canvasSize.width / 2.0, y: Self.pinTipY)
+        pulseLayer.fillColor = UIColor(red: 0.96, green: 0.17, blue: 0.21, alpha: 0.24).cgColor
+        pulseLayer.strokeColor = UIColor(red: 0.96, green: 0.17, blue: 0.21, alpha: 0.60).cgColor
+        pulseLayer.lineWidth = 0.9
+        layer.insertSublayer(pulseLayer, at: 0)
+        startPulse()
+    }
+
+    private func startPulse() {
+        pulseLayer.removeAnimation(forKey: "gpsPulse")
+        let scale = CABasicAnimation(keyPath: "transform.scale")
+        scale.fromValue = 0.78
+        scale.toValue = 1.35
+
+        let opacity = CABasicAnimation(keyPath: "opacity")
+        opacity.fromValue = 0.85
+        opacity.toValue = 0.20
+
+        let group = CAAnimationGroup()
+        group.animations = [scale, opacity]
+        group.duration = 1.8
+        group.autoreverses = true
+        group.repeatCount = .infinity
+        group.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        group.isRemovedOnCompletion = false
+        pulseLayer.add(group, forKey: "gpsPulse")
     }
 }
 
@@ -446,14 +572,15 @@ struct AppleBusMapView: UIViewRepresentable {
     func makeUIView(context: Context) -> MKMapView {
         let mapView = MKMapView()
         mapView.delegate = context.coordinator
-        mapView.mapType = styleOption.mkMapType
+        applyStyle(styleOption, to: mapView, coordinator: context.coordinator)
         mapView.showsUserLocation = true
         mapView.showsCompass = false
         mapView.showsScale = false
         mapView.isRotateEnabled = true
-        mapView.isPitchEnabled = true
+        mapView.isPitchEnabled = false
         mapView.setRegion(BusMapViewModel.defaultRegion, animated: false)
         cameraController.mapView = mapView
+        cameraController.minDistance = styleOption.minZoomDistance
         context.coordinator.attach(mapView: mapView)
         context.coordinator.hideAttributionSubviews(in: mapView)
         return mapView
@@ -464,10 +591,11 @@ struct AppleBusMapView: UIViewRepresentable {
         if cameraController.mapView !== mapView {
             cameraController.mapView = mapView
         }
+        cameraController.minDistance = styleOption.minZoomDistance
         context.coordinator.hideAttributionSubviews(in: mapView)
 
-        if mapView.mapType != styleOption.mkMapType {
-            mapView.mapType = styleOption.mkMapType
+        if context.coordinator.appliedStyle != styleOption {
+            applyStyle(styleOption, to: mapView, coordinator: context.coordinator)
         }
 
         context.coordinator.updateRoutePolylines(
@@ -489,12 +617,29 @@ struct AppleBusMapView: UIViewRepresentable {
         )
     }
 
+    private func applyStyle(_ style: MapStyleOption, to mapView: MKMapView, coordinator: Coordinator) {
+        coordinator.appliedStyle = style
+        mapView.preferredConfiguration = style.mapConfiguration
+        mapView.overrideUserInterfaceStyle = style.mapInterfaceStyle
+        mapView.cameraZoomRange = MKMapView.CameraZoomRange(
+            minCenterCoordinateDistance: style.minZoomDistance,
+            maxCenterCoordinateDistance: 350_000
+        )
+        // If switching into Hybrid while zoomed closer than satellite tiles support, gently back out to crisp detail
+        if style == .hybrid && mapView.camera.centerCoordinateDistance < style.minZoomDistance {
+            let cam = mapView.camera.copy() as! MKMapCamera
+            cam.centerCoordinateDistance = style.minZoomDistance
+            mapView.setCamera(cam, animated: true)
+        }
+    }
+
     static func dismantleUIView(_ uiView: MKMapView, coordinator: Coordinator) {
         coordinator.stopDisplayLink()
     }
 
     final class Coordinator: NSObject, MKMapViewDelegate {
         var parent: AppleBusMapView
+        var appliedStyle: MapStyleOption?
         private weak var mapView: MKMapView?
         private var displayLink: CADisplayLink?
         private var lastTickTime: CFTimeInterval = 0

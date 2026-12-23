@@ -2,7 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @AppStorage("appTheme") private var appThemeRaw: String = AppThemeOption.auto.rawValue
-    @AppStorage("mapStyle") private var mapStyleRaw: String = MapStyleOption.standard.rawValue
+    @AppStorage("mapStyle") private var mapStyleRaw: String = MapStyleOption.light.rawValue
     @AppStorage("showRouteLines") private var showRouteLines: Bool = true
     @AppStorage("showBusStops") private var showBusStops: Bool = true
     @AppStorage("showWeatherPill") private var showWeatherPill: Bool = true
@@ -17,8 +17,8 @@ struct SettingsView: View {
     private let permRed = Color(red: 0.89, green: 0.118, blue: 0.141)
 
     private var appVersionText: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.4.1"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "5"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.4.2"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "6"
         return "\(ver) (\(build))"
     }
 
@@ -55,6 +55,13 @@ struct SettingsView: View {
                     Picker("Стиль карты", selection: $mapStyleRaw) {
                         ForEach(MapStyleOption.allCases) { style in
                             Text(style.title).tag(style.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .onAppear {
+                        let resolved = MapStyleOption.resolved(from: mapStyleRaw)
+                        if mapStyleRaw != resolved.rawValue {
+                            mapStyleRaw = resolved.rawValue
                         }
                     }
 
