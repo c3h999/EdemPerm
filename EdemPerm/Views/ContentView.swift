@@ -4,20 +4,25 @@ import MapKit
 struct ContentView: View {
     @StateObject private var viewModel = BusMapViewModel()
     @StateObject private var locationManager = LocationManager()
+    @ObservedObject private var updateService = UpdateService.shared
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
 
     @AppStorage("appTheme") private var appThemeRaw: String = AppThemeOption.auto.rawValue
     @AppStorage("mapStyle") private var mapStyleRaw: String = MapStyleOption.standard.rawValue
     @AppStorage("showRouteLines") private var showRouteLines: Bool = true
-
-    @Namespace private var mapScope
+    @AppStorage("showBusStops") private var showBusStops: Bool = true
 
     @State private var selectedTab: AppTab = .map
-    @State private var cameraPosition: MapCameraPosition = .region(BusMapViewModel.defaultRegion)
-    @State private var currentRegion: MKCoordinateRegion = BusMapViewModel.defaultRegion
-    @State private var regionVersion: Int = 0
+    @State private var selectedStop: BusStop? = nil
+    @State private var cameraCommand: MapCameraCommand? = nil
+    @State private var commandID: Int = 0
     @State private var weather: WeatherInfo? = nil
     @State private var showWeatherDetails: Bool = false
+    @State private var refreshSpinAngle: Double = 0
+    @State private var fitBounceCount: Int = 0
+    @State private var locateBounceCount: Int = 0
+    @State private var showUpdateSheet: Bool = false
 
     private let permRed = Color(red: 0.89, green: 0.118, blue: 0.141)
 
@@ -37,34 +42,37 @@ struct ContentView: View {
         return TrackedRoute.allCases
     }
 
-    private static let timeFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm:ss"
-        return f
-    }()
+    private var visibleStops: [BusStop] {
+        guard showBusStops else { return [] }
+        return RoutePathsLoader.shared.stops(for: viewModel.activeFilter)
+    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Group {
-                switch selectedTab {
-                case .map:
-                    mapTabView
-                case .routes:
-                    routesTabView
-                case .schedule:
-                    ScheduleView()
-                case .settings:
-                    SettingsView()
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Keep Apple Maps permanently mounted so switching tabs NEVER resets camera position
+            mapTabView
+                .opacity(selectedTab == .map ? 1 : 0)
+                .allowsHitTesting(selectedTab == .map)
 
+            if selectedTab == .routes {
+                routesTabView
+                    .transition(.opacity)
+            } else if selectedTab == .schedule {
+                ScheduleView()
+                    .transition(.opacity)
+            } else if selectedTab == .settings {
+                SettingsView()
+                    .transition(.opacity)
+            }
+
+            // Lowered full-width Liquid Glass tab bar sitting right above the Home Indicator
             BottomTabBar(
                 selectedTab: $selectedTab,
                 activeBusCount: viewModel.allBuses.count
             )
             .padding(.horizontal, 12)
-            .padding(.bottom, 6)
+            .padding(.bottom, 14)
+            .ignoresSafeArea(.container, edges: .bottom)
         }
         .preferredColorScheme(currentTheme.colorScheme)
         .onAppear {
@@ -72,6 +80,67 @@ struct ContentView: View {
             viewModel.startPolling()
             Task {
                 weather = await WeatherService.shared.fetchPermWeather()
+            }
+            Task {
+                await updateService.checkOnLaunchIfNeeded()
+                if updateService.availableUpdate != nil {
+                    showUpdateSheet = true
+                }
+            }
+        }
+        .sheet(isPresented: $showUpdateSheet) {
+            if let update = updateService.availableUpdate {
+                NavigationStack {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            HStack(spacing: 12) {
+                                Image("AppIconPreview")
+                                    .resizable()
+                                    .frame(width: 56, height: 56)
+                                    .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("Доступно обновление")
+                                        .font(.headline)
+                                    Text("Версия \(update.version) • текущая \(updateService.currentVersion)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+
+                            Divider()
+
+                            Text(update.notes)
+                                .font(.subheadline)
+                                .foregroundStyle(.primary)
+
+                            Button {
+                                openURL(update.downloadURL)
+                            } label: {
+                                Label("Скачать EdemPerm v\(update.version) (.ipa)", systemImage: "arrow.down.circle.fill")
+                                    .font(.headline)
+                                    .foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 14)
+                                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(permRed))
+                            }
+                            .buttonStyle(SpringPressButtonStyle(scale: 0.96))
+                            .padding(.top, 6)
+
+                            Text("После скачивания откройте .ipa в вашей подписывалке (ESign, Feather, Sideloadly, AltStore) и установите поверх — настройки сохранятся.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(18)
+                    }
+                    .navigationTitle("Обновление")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Позже") { showUpdateSheet = false }
+                        }
+                    }
+                }
+                .presentationDetents([.medium, .large])
             }
         }
         .onDisappear {
@@ -93,86 +162,33 @@ struct ContentView: View {
 
     private var mapTabView: some View {
         ZStack {
-            if currentMapStyle.isCustomTileMap {
-                TileMapView(
-                    styleOption: currentMapStyle,
-                    buses: viewModel.filteredBuses,
-                    visibleRoutes: visibleRoutesForLines,
-                    isSingleRouteFiltered: viewModel.activeFilter != nil,
-                    selectedBusID: $viewModel.selectedBusID,
-                    region: $currentRegion,
-                    regionVersion: regionVersion
-                )
-                .ignoresSafeArea()
-            } else {
-                Map(position: $cameraPosition, scope: mapScope) {
-                    UserAnnotation()
+            AppleBusMapView(
+                styleOption: currentMapStyle,
+                buses: viewModel.filteredBuses,
+                stops: visibleStops,
+                visibleRoutes: visibleRoutesForLines,
+                isSingleRouteFiltered: viewModel.activeFilter != nil,
+                selectedBusID: $viewModel.selectedBusID,
+                selectedStop: $selectedStop,
+                cameraCommand: cameraCommand,
+                commandID: commandID
+            )
+            .ignoresSafeArea()
 
-                    // Route polylines (530, 175, 153)
-                    ForEach(visibleRoutesForLines) { route in
-                        let coords = RoutePathsLoader.shared.coordinates(for: route)
-                        if !coords.isEmpty {
-                            MapPolyline(coordinates: coords)
-                                .stroke(
-                                    route.color.opacity(viewModel.activeFilter == nil ? 0.65 : 0.88),
-                                    style: StrokeStyle(lineWidth: viewModel.activeFilter == nil ? 4.0 : 5.5, lineCap: .round, lineJoin: .round)
-                                )
-                        }
-                    }
-
-                    // Live Perm bus annotations
-                    ForEach(viewModel.filteredBuses) { bus in
-                        Annotation(
-                            "",
-                            coordinate: bus.coordinate,
-                            anchor: .center
-                        ) {
-                            BusMarkerView(
-                                bus: bus,
-                                isSelected: viewModel.selectedBusID == bus.id
-                            )
-                            .onTapGesture {
-                                withAnimation(.spring(response: 0.3, dampingFraction: 0.78)) {
-                                    viewModel.selectedBusID = bus.id
-                                }
-                            }
-                        }
-                    }
-                }
-                .mapStyle(currentMapStyle.mapStyle)
-                .mapControls {}
-                .onMapCameraChange(frequency: .onEnd) { context in
-                    currentRegion = context.region
-                }
-                .ignoresSafeArea()
-            }
-
-            // Safe-area HUD overlays
+            // Safe-area Liquid Glass HUD overlays (clean top without "Едем Пермь" banner)
             VStack(spacing: 8) {
-                topStatusBar
+                routeFilterBar
                     .padding(.horizontal, 14)
                     .padding(.top, 4)
 
-                routeFilterBar
-                    .padding(.horizontal, 14)
-
-                // Weather + Scale on left, Compass on right — safely below header
+                // Weather pill neatly below route filter
                 HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if let weather {
-                            weatherPill(weather)
-                        }
-                        if !currentMapStyle.isCustomTileMap {
-                            MapScaleView(scope: mapScope)
-                        }
+                    if let weather {
+                        weatherPill(weather)
                     }
                     Spacer()
-                    if !currentMapStyle.isCustomTileMap {
-                        MapCompass(scope: mapScope)
-                    }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 2)
+                .padding(.horizontal, 14)
 
                 if let error = viewModel.errorMessage {
                     HStack(spacing: 6) {
@@ -193,18 +209,13 @@ struct ContentView: View {
                     mapActionButtons
                 }
                 .padding(.horizontal, 14)
-                .padding(.bottom, viewModel.selectedBus == nil ? 76 : 10)
+                .padding(.bottom, (viewModel.selectedBus == nil && selectedStop == nil) ? 56 : 10)
 
                 if let selected = viewModel.selectedBus {
                     BusDetailCard(
                         bus: selected,
                         onZoom: {
-                            moveCamera(
-                                to: MKCoordinateRegion(
-                                    center: selected.coordinate,
-                                    span: MKCoordinateSpan(latitudeDelta: 0.025, longitudeDelta: 0.025)
-                                )
-                            )
+                            sendMapCommand(.centerOn(selected.coordinate, 0.02))
                         },
                         onClose: {
                             withAnimation(.easeInOut(duration: 0.2)) {
@@ -213,17 +224,41 @@ struct ContentView: View {
                         }
                     )
                     .padding(.horizontal, 14)
-                    .padding(.bottom, 76)
+                    .padding(.bottom, 56)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else if let stop = selectedStop {
+                    StopDetailCard(
+                        stop: stop,
+                        estimates: RoutePathsLoader.shared.arrivalEstimates(for: stop, buses: viewModel.allBuses),
+                        onSelectBus: { bus in
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
+                                selectedStop = nil
+                                viewModel.selectedBusID = bus.id
+                            }
+                            sendMapCommand(.centerOn(bus.coordinate, 0.025))
+                        },
+                        onClose: {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                selectedStop = nil
+                            }
+                        }
+                    )
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 56)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
         }
-        .mapScope(mapScope)
+    }
+
+    private func sendMapCommand(_ cmd: MapCameraCommand) {
+        cameraCommand = cmd
+        commandID += 1
     }
 
     private func weatherPill(_ weather: WeatherInfo) -> some View {
         Button {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
                 showWeatherDetails.toggle()
             }
         } label: {
@@ -245,45 +280,9 @@ struct ContentView: View {
             .padding(.vertical, 7)
             .background(liquidGlassCapsule)
             .overlay(liquidGlassBorderCapsule)
-            .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
+            .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
         }
-        .buttonStyle(.plain)
-    }
-
-    private var topStatusBar: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 7) {
-                Circle()
-                    .fill(viewModel.errorMessage == nil ? Color.green : Color.red)
-                    .frame(width: 9, height: 9)
-
-                Text("Едем Пермь")
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
-                    .foregroundStyle(.primary)
-            }
-
-            Spacer()
-
-            HStack(spacing: 6) {
-                if viewModel.isLoading {
-                    ProgressView()
-                        .controlSize(.mini)
-                }
-                Text("На линии: \(viewModel.filteredBuses.count)")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.primary)
-                if let updated = viewModel.lastUpdated {
-                    Text("• \(Self.timeFormatter.string(from: updated))")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(liquidGlassCapsule)
-        .overlay(liquidGlassBorderCapsule)
-        .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+        .buttonStyle(SpringPressButtonStyle(scale: 0.92))
     }
 
     private var routeFilterBar: some View {
@@ -315,7 +314,7 @@ struct ContentView: View {
         .padding(5)
         .background(liquidGlassCapsule)
         .overlay(liquidGlassBorderCapsule)
-        .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+        .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
     }
 
     private func filterChip(
@@ -335,7 +334,7 @@ struct ContentView: View {
                     .padding(.vertical, 1.5)
                     .background(
                         Capsule()
-                            .fill(isActive ? Color.white.opacity(0.28) : accentColor.opacity(0.88))
+                            .fill(isActive ? Color.white.opacity(0.28) : accentColor.opacity(0.90))
                     )
                     .foregroundStyle(.white)
             }
@@ -347,103 +346,131 @@ struct ContentView: View {
                     .fill(isActive ? accentColor : Color.primary.opacity(0.08))
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SpringPressButtonStyle(scale: 0.92))
     }
 
     private var mapActionButtons: some View {
         VStack(spacing: 10) {
-            // Zoom + / - glass pill
+            // Instant-response Zoom + / - glass pill with press bounce
             VStack(spacing: 0) {
                 Button {
-                    zoomMap(factor: 0.52)
+                    sendMapCommand(.zoomIn)
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(.primary)
                         .frame(width: 44, height: 42)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SpringPressButtonStyle(scale: 0.82))
 
                 Divider()
                     .frame(width: 26)
                     .overlay(Color.primary.opacity(0.18))
 
                 Button {
-                    zoomMap(factor: 1.85)
+                    sendMapCommand(.zoomOut)
                 } label: {
                     Image(systemName: "minus")
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(.primary)
                         .frame(width: 44, height: 42)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SpringPressButtonStyle(scale: 0.82))
             }
             .background(liquidGlassCapsule)
             .overlay(liquidGlassBorderCapsule)
-            .shadow(color: .black.opacity(0.16), radius: 8, y: 4)
+            .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
 
-            mapCircleButton(icon: "arrow.clockwise") {
+            // Refresh button with smooth 360-degree spin animation
+            Button {
+                withAnimation(.spring(response: 0.55, dampingFraction: 0.65)) {
+                    refreshSpinAngle += 360
+                }
                 Task { await viewModel.refresh() }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .rotationEffect(.degrees(refreshSpinAngle))
+                    .frame(width: 44, height: 44)
+                    .background(liquidGlassCircle)
+                    .overlay(liquidGlassBorderCircle)
+                    .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
             }
+            .buttonStyle(SpringPressButtonStyle(scale: 0.85))
 
-            mapCircleButton(icon: "arrow.up.left.and.arrow.down.right") {
-                moveCamera(to: viewModel.regionFitting(viewModel.filteredBuses))
+            // Fit all buses button with symbol bounce
+            Button {
+                fitBounceCount += 1
+                sendMapCommand(.setRegion(viewModel.regionFitting(viewModel.filteredBuses)))
+            } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .symbolEffect(.bounce, value: fitBounceCount)
+                    .frame(width: 44, height: 44)
+                    .background(liquidGlassCircle)
+                    .overlay(liquidGlassBorderCircle)
+                    .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
             }
+            .buttonStyle(SpringPressButtonStyle(scale: 0.85))
 
-            mapCircleButton(icon: "location.fill") {
+            // User location button with symbol bounce
+            Button {
+                locateBounceCount += 1
                 locationManager.requestPermissionAndStart()
                 if let coord = locationManager.userLocation {
-                    moveCamera(
-                        to: MKCoordinateRegion(
-                            center: coord,
-                            span: MKCoordinateSpan(latitudeDelta: 0.04, longitudeDelta: 0.04)
-                        )
-                    )
+                    sendMapCommand(.centerOn(coord, 0.035))
                 }
+            } label: {
+                Image(systemName: "location.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .symbolEffect(.bounce, value: locateBounceCount)
+                    .frame(width: 44, height: 44)
+                    .background(liquidGlassCircle)
+                    .overlay(liquidGlassBorderCircle)
+                    .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
             }
+            .buttonStyle(SpringPressButtonStyle(scale: 0.85))
         }
     }
 
-    private func mapCircleButton(icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.primary)
-                .frame(width: 44, height: 44)
-                .background {
-                    Circle()
-                        .fill(.ultraThinMaterial)
-                        .opacity(0.88)
-                        .overlay(
-                            Circle()
-                                .fill(Color.white.opacity(0.10))
+    private var liquidGlassCircle: some View {
+        Circle()
+            .fill(.ultraThinMaterial)
+            .overlay(
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.24), Color.white.opacity(0.06)],
+                            startPoint: .top,
+                            endPoint: .bottom
                         )
-                }
-                .overlay(
-                    Circle()
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [.white.opacity(0.55), .white.opacity(0.14)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            ),
-                            lineWidth: 1.1
-                        )
-                )
-                .shadow(color: .black.opacity(0.16), radius: 8, y: 4)
-        }
-        .buttonStyle(.plain)
+                    )
+            )
+    }
+
+    private var liquidGlassBorderCircle: some View {
+        Circle()
+            .strokeBorder(
+                LinearGradient(
+                    colors: [Color.white.opacity(0.75), Color.white.opacity(0.16), Color.white.opacity(0.35)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 1.0
+            )
     }
 
     private var liquidGlassCapsule: some View {
         Capsule()
             .fill(.ultraThinMaterial)
-            .opacity(0.86)
             .overlay(
                 Capsule()
                     .fill(
                         LinearGradient(
-                            colors: [Color.white.opacity(0.16), Color.white.opacity(0.03)],
+                            colors: [Color.white.opacity(0.24), Color.white.opacity(0.05), Color.white.opacity(0.10)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
@@ -455,40 +482,23 @@ struct ContentView: View {
         Capsule()
             .strokeBorder(
                 LinearGradient(
-                    colors: [.white.opacity(0.55), .white.opacity(0.14)],
-                    startPoint: .top,
-                    endPoint: .bottom
+                    colors: [Color.white.opacity(0.75), Color.white.opacity(0.16), Color.white.opacity(0.35)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
                 ),
-                lineWidth: 1.1
+                lineWidth: 1.0
             )
-    }
-
-    private func moveCamera(to region: MKCoordinateRegion) {
-        currentRegion = region
-        regionVersion += 1
-        withAnimation(.easeInOut(duration: 0.35)) {
-            cameraPosition = .region(region)
-        }
-    }
-
-    private func zoomMap(factor: Double) {
-        let newLatDelta = min(max(currentRegion.span.latitudeDelta * factor, 0.004), 3.0)
-        let newLonDelta = min(max(currentRegion.span.longitudeDelta * factor, 0.004), 3.0)
-        let nextRegion = MKCoordinateRegion(
-            center: currentRegion.center,
-            span: MKCoordinateSpan(latitudeDelta: newLatDelta, longitudeDelta: newLonDelta)
-        )
-        moveCamera(to: nextRegion)
     }
 
     private func selectFilter(_ route: TrackedRoute?) {
         withAnimation(.easeInOut(duration: 0.25)) {
             viewModel.activeFilter = route
             viewModel.selectedBusID = nil
+            selectedStop = nil
         }
         let targetBuses = route == nil ? viewModel.allBuses : viewModel.allBuses.filter { $0.route == route }
         if !targetBuses.isEmpty {
-            moveCamera(to: viewModel.regionFitting(targetBuses))
+            sendMapCommand(.setRegion(viewModel.regionFitting(targetBuses)))
         }
     }
 
@@ -509,12 +519,8 @@ struct ContentView: View {
                                 Button {
                                     viewModel.activeFilter = route
                                     viewModel.selectedBusID = bus.id
-                                    moveCamera(
-                                        to: MKCoordinateRegion(
-                                            center: bus.coordinate,
-                                            span: MKCoordinateSpan(latitudeDelta: 0.03, longitudeDelta: 0.03)
-                                        )
-                                    )
+                                    selectedStop = nil
+                                    sendMapCommand(.centerOn(bus.coordinate, 0.025))
                                     withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
                                         selectedTab = .map
                                     }

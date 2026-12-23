@@ -29,8 +29,6 @@ enum MapStyleOption: String, CaseIterable, Identifiable {
     case standard
     case hybrid
     case imagery
-    case openStreetMap
-    case cartoDark
 
     var id: String { rawValue }
 
@@ -39,41 +37,14 @@ enum MapStyleOption: String, CaseIterable, Identifiable {
         case .standard: return "Apple Схема"
         case .hybrid: return "Apple Гибрид"
         case .imagery: return "Apple Спутник"
-        case .openStreetMap: return "OpenStreetMap"
-        case .cartoDark: return "Carto Dark (Тёмная)"
         }
     }
 
-    var isCustomTileMap: Bool {
-        self == .openStreetMap || self == .cartoDark
-    }
-
-    var tileURLTemplate: String? {
+    var mkMapType: MKMapType {
         switch self {
-        case .openStreetMap:
-            return "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-        case .cartoDark:
-            return "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png"
-        default:
-            return nil
-        }
-    }
-
-    var tileSize: CGSize {
-        switch self {
-        case .cartoDark:
-            return CGSize(width: 512, height: 512)
-        default:
-            return CGSize(width: 256, height: 256)
-        }
-    }
-
-    var mapStyle: MapStyle {
-        switch self {
-        case .standard: return .standard(elevation: .realistic)
-        case .hybrid: return .hybrid(elevation: .realistic)
-        case .imagery: return .imagery(elevation: .realistic)
-        default: return .standard(elevation: .realistic)
+        case .standard: return .standard
+        case .hybrid: return .hybridFlyover
+        case .imagery: return .satelliteFlyover
         }
     }
 }

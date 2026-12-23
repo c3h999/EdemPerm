@@ -32,6 +32,7 @@ struct BottomTabBar: View {
     let activeBusCount: Int
 
     @Namespace private var tabAnimation
+    @State private var tapCounts: [AppTab: Int] = [:]
 
     private let permRed = Color(red: 0.89, green: 0.118, blue: 0.141)
 
@@ -42,18 +43,21 @@ struct BottomTabBar: View {
             }
         }
         .padding(.horizontal, 6)
-        .padding(.vertical, 6)
+        .padding(.vertical, 5)
         .frame(maxWidth: .infinity)
         .background {
-            // Maximum-transparency iOS Liquid Glass look
+            // Authentic iOS Liquid Glass surface with refraction highlight
             Capsule()
                 .fill(.ultraThinMaterial)
-                .opacity(0.88)
                 .overlay(
                     Capsule()
                         .fill(
                             LinearGradient(
-                                colors: [Color.white.opacity(0.18), Color.white.opacity(0.04)],
+                                colors: [
+                                    Color.white.opacity(0.26),
+                                    Color.white.opacity(0.06),
+                                    Color.white.opacity(0.12)
+                                ],
                                 startPoint: .top,
                                 endPoint: .bottom
                             )
@@ -64,29 +68,36 @@ struct BottomTabBar: View {
             Capsule()
                 .strokeBorder(
                     LinearGradient(
-                        colors: [.white.opacity(0.55), .white.opacity(0.14)],
-                        startPoint: .top,
-                        endPoint: .bottom
+                        colors: [
+                            Color.white.opacity(0.75),
+                            Color.white.opacity(0.16),
+                            Color.white.opacity(0.35)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
                     ),
-                    lineWidth: 1.1
+                    lineWidth: 1.0
                 )
         )
-        .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
+        .shadow(color: .black.opacity(0.20), radius: 22, y: 10)
     }
 
     private func tabButton(for tab: AppTab) -> some View {
         let isSelected = selectedTab == tab
+        let bounceCount = tapCounts[tab] ?? 0
 
         return Button {
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
+            tapCounts[tab] = bounceCount + 1
+            withAnimation(.spring(response: 0.30, dampingFraction: 0.74)) {
                 selectedTab = tab
             }
         } label: {
-            VStack(spacing: 3) {
+            VStack(spacing: 2.5) {
                 ZStack(alignment: .topTrailing) {
                     Image(systemName: tab.icon)
                         .font(.system(size: 19, weight: .semibold))
                         .frame(height: 22)
+                        .symbolEffect(.bounce, value: bounceCount)
 
                     if tab == .routes && activeBusCount > 0 {
                         Text("\(activeBusCount)")
@@ -104,21 +115,28 @@ struct BottomTabBar: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
-            .foregroundStyle(isSelected ? permRed : .primary.opacity(0.78))
+            .foregroundStyle(isSelected ? permRed : .primary.opacity(0.82))
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
+            .padding(.vertical, 7)
             .background {
                 if isSelected {
                     Capsule()
-                        .fill(Color.primary.opacity(0.10))
+                        .fill(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.28), Color.white.opacity(0.12)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
                         .overlay(
                             Capsule()
-                                .strokeBorder(.white.opacity(0.32), lineWidth: 0.8)
+                                .strokeBorder(Color.white.opacity(0.45), lineWidth: 0.8)
                         )
+                        .shadow(color: .black.opacity(0.08), radius: 4, y: 2)
                         .matchedGeometryEffect(id: "ACTIVE_TAB_PILL", in: tabAnimation)
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SpringPressButtonStyle(scale: 0.90))
     }
 }

@@ -4,11 +4,20 @@ struct SettingsView: View {
     @AppStorage("appTheme") private var appThemeRaw: String = AppThemeOption.auto.rawValue
     @AppStorage("mapStyle") private var mapStyleRaw: String = MapStyleOption.standard.rawValue
     @AppStorage("showRouteLines") private var showRouteLines: Bool = true
+    @AppStorage("showBusStops") private var showBusStops: Bool = true
     @AppStorage("selectedAppIcon") private var selectedIconRaw: String = AppIconOption.primary.rawValue
 
+    @ObservedObject private var updateService = UpdateService.shared
+    @Environment(\.openURL) private var openURL
     @State private var iconErrorMessage: String?
 
     private let permRed = Color(red: 0.89, green: 0.118, blue: 0.141)
+
+    private var appVersionText: String {
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.3.0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "3"
+        return "\(ver) (\(build))"
+    }
 
     var body: some View {
         NavigationStack {
@@ -23,8 +32,8 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                 }
 
-                // Map section
-                Section("Карта") {
+                // Apple Maps section
+                Section("Apple Карты") {
                     Picker("Стиль карты", selection: $mapStyleRaw) {
                         ForEach(MapStyleOption.allCases) { style in
                             Text(style.title).tag(style.rawValue)
@@ -32,6 +41,9 @@ struct SettingsView: View {
                     }
 
                     Toggle("Показывать линии маршрутов", isOn: $showRouteLines)
+                        .tint(permRed)
+
+                    Toggle("Показывать остановки", isOn: $showBusStops)
                         .tint(permRed)
                 }
 
@@ -83,7 +95,7 @@ struct SettingsView: View {
                         Text(err)
                             .foregroundStyle(.red)
                     } else {
-                        Text("Выберите классическую пермскую или новогоднюю иконку для экрана «Домой».")
+                        Text("Выберите пермскую или новогоднюю иконку для экрана «Домой».")
                     }
                 }
 
@@ -91,6 +103,42 @@ struct SettingsView: View {
                     LabeledContent("Приложение", value: "Едем Пермь")
                     LabeledContent("Маршруты", value: "530 • 175 • 153")
                     LabeledContent("Источник ГЛОНАСС", value: "transport.permkrai.ru")
+                    LabeledContent("Версия", value: appVersionText)
+
+                    if let update = updateService.availableUpdate {
+                        Button {
+                            openURL(update.downloadURL)
+                        } label: {
+                            HStack {
+                                Label("Скачать обновление v\(update.version)", systemImage: "arrow.down.circle.fill")
+                                    .foregroundStyle(permRed)
+                                    .fontWeight(.semibold)
+                                Spacer()
+                                Image(systemName: "arrow.up.right")
+                                    .font(.caption)
+                                    .foregroundStyle(permRed)
+                            }
+                        }
+                    } else {
+                        Button {
+                            Task { await updateService.checkForUpdates(silent: false) }
+                        } label: {
+                            HStack {
+                                Label("Проверить обновления", systemImage: "arrow.triangle.2.circlepath")
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                if updateService.isChecking {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                } else if let msg = updateService.lastCheckMessage {
+                                    Text(msg)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .disabled(updateService.isChecking)
+                    }
                 }
             }
             .contentMargins(.bottom, 96, for: .scrollContent)

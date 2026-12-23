@@ -3,110 +3,241 @@ import SwiftUI
 struct BusMarkerView: View {
     let bus: BusVehicle
     let isSelected: Bool
+    var mapHeading: Double = 0
 
-    private let permRed = Color(red: 0.89, green: 0.118, blue: 0.141) // #E31E24
+    private let permRedBright = Color(red: 0.96, green: 0.17, blue: 0.21)
+    private let permRed = Color(red: 0.87, green: 0.11, blue: 0.14)
+    private let permRedDeep = Color(red: 0.62, green: 0.06, blue: 0.09)
+
+    private var relativeCourse: Double {
+        bus.course - mapHeading
+    }
 
     var body: some View {
-        VStack(spacing: 2) {
-            ZStack {
-                // Directional course pointer orbiting the Perm bus icon
-                Image(systemName: "arrowtriangle.up.fill")
-                    .font(.system(size: isSelected ? 11 : 9, weight: .bold))
-                    .foregroundStyle(permRed)
-                    .shadow(color: .white.opacity(0.95), radius: 1.5)
-                    .offset(y: isSelected ? -25 : -21)
-                    .rotationEffect(.degrees(bus.course))
+        ZStack {
+            detailedTopDown3DBus
+                .rotationEffect(.degrees(relativeCourse))
 
-                // Perm red bus front silhouette
-                permBusIcon
-                    .frame(width: isSelected ? 36 : 30, height: isSelected ? 36 : 30)
-                    .shadow(color: .black.opacity(isSelected ? 0.42 : 0.28), radius: isSelected ? 6 : 3, y: 2)
-            }
-
-            // Route number pill underneath (color-coded for 530 / 175 / 153)
+            // Always-upright crisp route pill
             Text(bus.route.number)
-                .font(.system(size: isSelected ? 12 : 10.5, weight: .heavy, design: .rounded))
+                .font(.system(size: isSelected ? 11.5 : 10, weight: .heavy, design: .rounded))
                 .foregroundStyle(.white)
                 .padding(.horizontal, isSelected ? 7 : 6)
-                .padding(.vertical, 2)
+                .padding(.vertical, 1.8)
                 .background(
                     Capsule()
                         .fill(bus.route.color)
                         .overlay(
                             Capsule()
-                                .strokeBorder(.white.opacity(0.9), lineWidth: 1.2)
+                                .strokeBorder(.white.opacity(0.95), lineWidth: 1.2)
                         )
                 )
-                .shadow(color: .black.opacity(0.28), radius: 2.5, y: 1)
+                .shadow(color: .black.opacity(0.38), radius: 3, y: 1.5)
+                .offset(y: isSelected ? 33 : 28)
         }
+        .frame(width: isSelected ? 74 : 62, height: isSelected ? 86 : 74)
         .scaleEffect(isSelected ? 1.12 : 1.0)
-        .animation(.spring(response: 0.28, dampingFraction: 0.72), value: isSelected)
+        .animation(.spring(response: 0.25, dampingFraction: 0.72), value: isSelected)
     }
 
-    private var permBusIcon: some View {
-        ZStack {
-            // Outer white rim for crisp contrast on satellite & light maps
-            RoundedRectangle(cornerRadius: isSelected ? 9 : 7.5, style: .continuous)
-                .fill(.white)
+    private var detailedTopDown3DBus: some View {
+        let w: CGFloat = isSelected ? 26 : 22
+        let h: CGFloat = isSelected ? 58 : 48
 
-            // Signature Perm red bus body
-            RoundedRectangle(cornerRadius: isSelected ? 7.5 : 6.2, style: .continuous)
+        return ZStack {
+            // Soft warm headlight cones when driving
+            if bus.speed > 2 {
+                HStack(spacing: w * 0.26) {
+                    headlightCone(width: w * 0.34, height: h * 0.28)
+                    headlightCone(width: w * 0.34, height: h * 0.28)
+                }
+                .offset(y: -h * 0.56)
+            }
+
+            // Grounded 3D ambient + directional drop shadow
+            RoundedRectangle(cornerRadius: w * 0.34, style: .continuous)
+                .fill(Color.black.opacity(0.45))
+                .frame(width: w + 4, height: h + 4)
+                .blur(radius: 2.6)
+                .offset(x: 2.5, y: 3.5)
+
+            // Side mirrors sticking out at front corners
+            HStack {
+                Capsule()
+                    .fill(Color(red: 0.12, green: 0.14, blue: 0.18))
+                    .frame(width: 4.5, height: 2.2)
+                Spacer()
+                Capsule()
+                    .fill(Color(red: 0.12, green: 0.14, blue: 0.18))
+                    .frame(width: 4.5, height: 2.2)
+            }
+            .frame(width: w + 6)
+            .offset(y: -h * 0.34)
+
+            // Outer metallic bumper / white Perm side-stripe chassis
+            RoundedRectangle(cornerRadius: w * 0.32, style: .continuous)
                 .fill(
                     LinearGradient(
-                        colors: [Color(red: 0.94, green: 0.15, blue: 0.18), permRed],
-                        startPoint: .top,
-                        endPoint: .bottom
+                        colors: [Color.white, Color(white: 0.85)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
                     )
                 )
-                .padding(2)
+                .frame(width: w, height: h)
 
-            VStack(spacing: isSelected ? 2.5 : 2) {
-                // Dark panoramic windshield
-                RoundedRectangle(cornerRadius: isSelected ? 3.5 : 3, style: .continuous)
-                    .fill(Color(red: 0.11, green: 0.14, blue: 0.20))
-                    .frame(width: isSelected ? 24 : 20, height: isSelected ? 11 : 9)
+            // Sculpted 3D Perm red bus body
+            RoundedRectangle(cornerRadius: w * 0.28, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [permRedBright, permRed, permRedDeep],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+                .frame(width: w - 2.0, height: h - 2.0)
+
+            // Raised inner roof deck with subtle highlight border
+            RoundedRectangle(cornerRadius: w * 0.20, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Color(red: 0.94, green: 0.15, blue: 0.19), Color(red: 0.80, green: 0.09, blue: 0.12)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .frame(width: w - 4.4, height: h - 6.0)
+                .overlay(
+                    RoundedRectangle(cornerRadius: w * 0.20, style: .continuous)
+                        .strokeBorder(.white.opacity(0.28), lineWidth: 0.6)
+                )
+
+            // Roof details stack
+            VStack(spacing: isSelected ? 3.2 : 2.6) {
+                // Curved panoramic tinted front windshield + reflection + wipers
+                ZStack {
+                    RoundedRectangle(cornerRadius: w * 0.24, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [Color(red: 0.07, green: 0.10, blue: 0.16), Color(red: 0.20, green: 0.30, blue: 0.44)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                    // Subtle sky gloss reflection
+                    RoundedRectangle(cornerRadius: w * 0.24, style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [.white.opacity(0.55), .white.opacity(0.08)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 0.8
+                        )
+                    // Amber LED destination strip behind top of glass
+                    Capsule()
+                        .fill(Color(red: 1.0, green: 0.78, blue: 0.18).opacity(0.85))
+                        .frame(width: w * 0.42, height: 1.6)
+                        .offset(y: -h * 0.055)
+                }
+                .frame(width: w - 5.2, height: h * 0.20)
+
+                // Front emergency roof hatch
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(Color.white.opacity(0.24))
+                    .frame(width: w * 0.44, height: h * 0.08)
                     .overlay(
-                        // Subtle glass reflection
-                        RoundedRectangle(cornerRadius: isSelected ? 3.5 : 3, style: .continuous)
-                            .strokeBorder(.white.opacity(0.22), lineWidth: 0.6)
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .strokeBorder(.black.opacity(0.18), lineWidth: 0.5)
                     )
 
-                // White Perm geometric ornament stripe across the front
-                PermOrnamentStripe()
-                    .fill(.white.opacity(0.92))
-                    .frame(width: isSelected ? 24 : 20, height: isSelected ? 3.5 : 2.8)
+                // Sculpted 3D white/silver roof AC pod with dual fan vents
+                ZStack {
+                    RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [.white, Color(white: 0.82)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .shadow(color: .black.opacity(0.32), radius: 1.4, x: 0.6, y: 1.2)
 
-                // LED headlights
-                HStack {
-                    Capsule()
-                        .fill(Color(red: 1.0, green: 0.94, blue: 0.72))
-                        .frame(width: isSelected ? 5.5 : 4.5, height: isSelected ? 2.8 : 2.2)
-                    Spacer()
-                    Capsule()
-                        .fill(Color(red: 1.0, green: 0.94, blue: 0.72))
-                        .frame(width: isSelected ? 5.5 : 4.5, height: isSelected ? 2.8 : 2.2)
+                    VStack(spacing: 2.2) {
+                        Capsule()
+                            .fill(Color(white: 0.28))
+                            .frame(width: w * 0.34, height: 2.0)
+                        Capsule()
+                            .fill(Color(white: 0.28))
+                            .frame(width: w * 0.34, height: 2.0)
+                        Capsule()
+                            .fill(Color(white: 0.28))
+                            .frame(width: w * 0.34, height: 2.0)
+                    }
                 }
-                .frame(width: isSelected ? 22 : 18)
+                .frame(width: w * 0.58, height: h * 0.26)
+
+                // Rear roof hatch
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(Color.white.opacity(0.22))
+                    .frame(width: w * 0.44, height: h * 0.08)
+
+                // Rear dark window
+                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                    .fill(Color(red: 0.10, green: 0.12, blue: 0.16))
+                    .frame(width: w - 6.8, height: h * 0.07)
             }
-            .padding(.top, 1)
+            .padding(.vertical, 2.5)
+
+            // Front LED headlights
+            HStack {
+                Capsule()
+                    .fill(Color(red: 1.0, green: 0.98, blue: 0.82))
+                    .frame(width: 4.2, height: 2.2)
+                Spacer()
+                Capsule()
+                    .fill(Color(red: 1.0, green: 0.98, blue: 0.82))
+                    .frame(width: 4.2, height: 2.2)
+            }
+            .frame(width: w - 5.2)
+            .offset(y: -h * 0.455)
+
+            // Rear glowing red tail/brake lights
+            HStack {
+                Capsule()
+                    .fill(Color(red: 1.0, green: 0.22, blue: 0.22))
+                    .frame(width: 4.0, height: 1.8)
+                    .shadow(color: .red.opacity(0.8), radius: 2)
+                Spacer()
+                Capsule()
+                    .fill(Color(red: 1.0, green: 0.22, blue: 0.22))
+                    .frame(width: 4.0, height: 1.8)
+                    .shadow(color: .red.opacity(0.8), radius: 2)
+            }
+            .frame(width: w - 5.6)
+            .offset(y: h * 0.46)
         }
+    }
+
+    private func headlightCone(width: CGFloat, height: CGFloat) -> some View {
+        TriangleCone()
+            .fill(
+                LinearGradient(
+                    colors: [Color(red: 1.0, green: 0.96, blue: 0.76).opacity(0.0), Color(red: 1.0, green: 0.96, blue: 0.76).opacity(0.58)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .frame(width: width, height: height)
     }
 }
 
-private struct PermOrnamentStripe: Shape {
+private struct TriangleCone: Shape {
     func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let midY = rect.midY
-        let step = rect.width / 4
-        path.move(to: CGPoint(x: 0, y: rect.maxY))
-        for i in 0..<4 {
-            let x0 = CGFloat(i) * step
-            path.addLine(to: CGPoint(x: x0 + step * 0.5, y: rect.minY))
-            path.addLine(to: CGPoint(x: x0 + step, y: rect.maxY))
-        }
-        path.addLine(to: CGPoint(x: rect.maxX, y: midY + rect.height * 0.45))
-        path.addLine(to: CGPoint(x: 0, y: midY + rect.height * 0.45))
-        path.closeSubpath()
-        return path
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        p.closeSubpath()
+        return p
     }
 }
