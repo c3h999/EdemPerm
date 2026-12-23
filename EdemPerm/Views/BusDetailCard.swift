@@ -74,12 +74,7 @@ struct BusDetailCard: View {
             }
         }
         .padding(14)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(.white.opacity(0.25), lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+        .liquidGlassCard(cornerRadius: 22)
     }
 
     private func infoBadge(icon: String, label: String, value: String) -> some View {

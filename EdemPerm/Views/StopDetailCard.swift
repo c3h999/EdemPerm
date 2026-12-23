@@ -85,32 +85,7 @@ struct StopDetailCard: View {
             }
         }
         .padding(14)
-        .background {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [Color.white.opacity(0.22), Color.white.opacity(0.05)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                )
-        }
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [.white.opacity(0.60), .white.opacity(0.15)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 1.1
-                )
-        )
-        .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
+        .liquidGlassCard(cornerRadius: 22)
     }
 
     private func formattedDistance(_ meters: Double) -> String {

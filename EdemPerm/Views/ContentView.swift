@@ -48,7 +48,7 @@ struct ContentView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        ZStack {
             // Keep Apple Maps permanently mounted so switching tabs NEVER resets camera position
             mapTabView
                 .opacity(selectedTab == .map ? 1 : 0)
@@ -64,15 +64,16 @@ struct ContentView: View {
                 SettingsView()
                     .transition(.opacity)
             }
-
-            // Lowered full-width Liquid Glass tab bar sitting right above the Home Indicator
+        }
+        // True bottom-aligned floating Liquid Glass tab bar right above Home Indicator
+        .overlay(alignment: .bottom) {
             BottomTabBar(
                 selectedTab: $selectedTab,
                 activeBusCount: viewModel.allBuses.count
             )
             .padding(.horizontal, 12)
-            .padding(.bottom, 14)
-            .ignoresSafeArea(.container, edges: .bottom)
+            .padding(.bottom, 16)
+            .ignoresSafeArea(edges: .bottom)
         }
         .preferredColorScheme(currentTheme.colorScheme)
         .onAppear {
@@ -86,6 +87,19 @@ struct ContentView: View {
                 if updateService.availableUpdate != nil {
                     showUpdateSheet = true
                 }
+            }
+        }
+        .onDisappear {
+            viewModel.stopPolling()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                viewModel.startPolling()
+                Task {
+                    weather = await WeatherService.shared.fetchPermWeather()
+                }
+            } else if newPhase == .background {
+                viewModel.stopPolling()
             }
         }
         .sheet(isPresented: $showUpdateSheet) {
@@ -143,19 +157,6 @@ struct ContentView: View {
                 .presentationDetents([.medium, .large])
             }
         }
-        .onDisappear {
-            viewModel.stopPolling()
-        }
-        .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .active {
-                viewModel.startPolling()
-                Task {
-                    weather = await WeatherService.shared.fetchPermWeather()
-                }
-            } else if newPhase == .background {
-                viewModel.stopPolling()
-            }
-        }
     }
 
     // MARK: - Map Tab
@@ -175,13 +176,12 @@ struct ContentView: View {
             )
             .ignoresSafeArea()
 
-            // Safe-area Liquid Glass HUD overlays (clean top without "Едем Пермь" banner)
+            // Clean safe-area HUD overlays with generous clearance above the bottom tab bar
             VStack(spacing: 8) {
                 routeFilterBar
                     .padding(.horizontal, 14)
                     .padding(.top, 4)
 
-                // Weather pill neatly below route filter
                 HStack(alignment: .top) {
                     if let weather {
                         weatherPill(weather)
@@ -209,7 +209,7 @@ struct ContentView: View {
                     mapActionButtons
                 }
                 .padding(.horizontal, 14)
-                .padding(.bottom, (viewModel.selectedBus == nil && selectedStop == nil) ? 56 : 10)
+                .padding(.bottom, (viewModel.selectedBus == nil && selectedStop == nil) ? 74 : 10)
 
                 if let selected = viewModel.selectedBus {
                     BusDetailCard(
@@ -224,7 +224,7 @@ struct ContentView: View {
                         }
                     )
                     .padding(.horizontal, 14)
-                    .padding(.bottom, 56)
+                    .padding(.bottom, 74)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 } else if let stop = selectedStop {
                     StopDetailCard(
@@ -244,7 +244,7 @@ struct ContentView: View {
                         }
                     )
                     .padding(.horizontal, 14)
-                    .padding(.bottom, 56)
+                    .padding(.bottom, 74)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -276,11 +276,9 @@ struct ContentView: View {
                         .lineLimit(1)
                 }
             }
-            .padding(.horizontal, 11)
+            .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .background(liquidGlassCapsule)
-            .overlay(liquidGlassBorderCapsule)
-            .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
+            .liquidGlassCapsule(interactive: true)
         }
         .buttonStyle(SpringPressButtonStyle(scale: 0.92))
     }
@@ -312,9 +310,7 @@ struct ContentView: View {
             }
         }
         .padding(5)
-        .background(liquidGlassCapsule)
-        .overlay(liquidGlassBorderCapsule)
-        .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
+        .liquidGlassCapsule(interactive: true)
     }
 
     private func filterChip(
@@ -343,7 +339,7 @@ struct ContentView: View {
             .padding(.vertical, 7)
             .background(
                 Capsule()
-                    .fill(isActive ? accentColor : Color.primary.opacity(0.08))
+                    .fill(isActive ? accentColor : Color.clear)
             )
         }
         .buttonStyle(SpringPressButtonStyle(scale: 0.92))
@@ -351,7 +347,7 @@ struct ContentView: View {
 
     private var mapActionButtons: some View {
         VStack(spacing: 10) {
-            // Instant-response Zoom + / - glass pill with press bounce
+            // Zoom + / - glass pill
             VStack(spacing: 0) {
                 Button {
                     sendMapCommand(.zoomIn)
@@ -364,8 +360,8 @@ struct ContentView: View {
                 .buttonStyle(SpringPressButtonStyle(scale: 0.82))
 
                 Divider()
-                    .frame(width: 26)
-                    .overlay(Color.primary.opacity(0.18))
+                    .frame(width: 24)
+                    .overlay(Color.primary.opacity(0.16))
 
                 Button {
                     sendMapCommand(.zoomOut)
@@ -377,11 +373,9 @@ struct ContentView: View {
                 }
                 .buttonStyle(SpringPressButtonStyle(scale: 0.82))
             }
-            .background(liquidGlassCapsule)
-            .overlay(liquidGlassBorderCapsule)
-            .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+            .liquidGlassCapsule(interactive: true)
 
-            // Refresh button with smooth 360-degree spin animation
+            // Refresh button
             Button {
                 withAnimation(.spring(response: 0.55, dampingFraction: 0.65)) {
                     refreshSpinAngle += 360
@@ -393,13 +387,11 @@ struct ContentView: View {
                     .foregroundStyle(.primary)
                     .rotationEffect(.degrees(refreshSpinAngle))
                     .frame(width: 44, height: 44)
-                    .background(liquidGlassCircle)
-                    .overlay(liquidGlassBorderCircle)
-                    .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+                    .liquidGlassCircle(interactive: true)
             }
             .buttonStyle(SpringPressButtonStyle(scale: 0.85))
 
-            // Fit all buses button with symbol bounce
+            // Fit all buses button
             Button {
                 fitBounceCount += 1
                 sendMapCommand(.setRegion(viewModel.regionFitting(viewModel.filteredBuses)))
@@ -409,13 +401,11 @@ struct ContentView: View {
                     .foregroundStyle(.primary)
                     .symbolEffect(.bounce, value: fitBounceCount)
                     .frame(width: 44, height: 44)
-                    .background(liquidGlassCircle)
-                    .overlay(liquidGlassBorderCircle)
-                    .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+                    .liquidGlassCircle(interactive: true)
             }
             .buttonStyle(SpringPressButtonStyle(scale: 0.85))
 
-            // User location button with symbol bounce
+            // User location button
             Button {
                 locateBounceCount += 1
                 locationManager.requestPermissionAndStart()
@@ -428,66 +418,10 @@ struct ContentView: View {
                     .foregroundStyle(.primary)
                     .symbolEffect(.bounce, value: locateBounceCount)
                     .frame(width: 44, height: 44)
-                    .background(liquidGlassCircle)
-                    .overlay(liquidGlassBorderCircle)
-                    .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+                    .liquidGlassCircle(interactive: true)
             }
             .buttonStyle(SpringPressButtonStyle(scale: 0.85))
         }
-    }
-
-    private var liquidGlassCircle: some View {
-        Circle()
-            .fill(.ultraThinMaterial)
-            .overlay(
-                Circle()
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.24), Color.white.opacity(0.06)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-            )
-    }
-
-    private var liquidGlassBorderCircle: some View {
-        Circle()
-            .strokeBorder(
-                LinearGradient(
-                    colors: [Color.white.opacity(0.75), Color.white.opacity(0.16), Color.white.opacity(0.35)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: 1.0
-            )
-    }
-
-    private var liquidGlassCapsule: some View {
-        Capsule()
-            .fill(.ultraThinMaterial)
-            .overlay(
-                Capsule()
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.24), Color.white.opacity(0.05), Color.white.opacity(0.10)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-            )
-    }
-
-    private var liquidGlassBorderCapsule: some View {
-        Capsule()
-            .strokeBorder(
-                LinearGradient(
-                    colors: [Color.white.opacity(0.75), Color.white.opacity(0.16), Color.white.opacity(0.35)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: 1.0
-            )
     }
 
     private func selectFilter(_ route: TrackedRoute?) {

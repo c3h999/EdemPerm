@@ -37,7 +37,7 @@ struct BottomTabBar: View {
     private let permRed = Color(red: 0.89, green: 0.118, blue: 0.141)
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             ForEach(AppTab.allCases) { tab in
                 tabButton(for: tab)
             }
@@ -45,41 +45,7 @@ struct BottomTabBar: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 5)
         .frame(maxWidth: .infinity)
-        .background {
-            // Authentic iOS Liquid Glass surface with refraction highlight
-            Capsule()
-                .fill(.ultraThinMaterial)
-                .overlay(
-                    Capsule()
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(0.26),
-                                    Color.white.opacity(0.06),
-                                    Color.white.opacity(0.12)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                )
-        }
-        .overlay(
-            Capsule()
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(0.75),
-                            Color.white.opacity(0.16),
-                            Color.white.opacity(0.35)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1.0
-                )
-        )
-        .shadow(color: .black.opacity(0.20), radius: 22, y: 10)
+        .liquidGlassCapsule(interactive: true)
     }
 
     private func tabButton(for tab: AppTab) -> some View {
@@ -88,15 +54,15 @@ struct BottomTabBar: View {
 
         return Button {
             tapCounts[tab] = bounceCount + 1
-            withAnimation(.spring(response: 0.30, dampingFraction: 0.74)) {
+            withAnimation(.spring(response: 0.30, dampingFraction: 0.76)) {
                 selectedTab = tab
             }
         } label: {
-            VStack(spacing: 2.5) {
+            VStack(spacing: 2) {
                 ZStack(alignment: .topTrailing) {
                     Image(systemName: tab.icon)
-                        .font(.system(size: 19, weight: .semibold))
-                        .frame(height: 22)
+                        .font(.system(size: 18, weight: .semibold))
+                        .frame(height: 21)
                         .symbolEffect(.bounce, value: bounceCount)
 
                     if tab == .routes && activeBusCount > 0 {
@@ -111,28 +77,17 @@ struct BottomTabBar: View {
                 }
 
                 Text(tab.title)
-                    .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                    .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
-            .foregroundStyle(isSelected ? permRed : .primary.opacity(0.82))
+            .foregroundStyle(isSelected ? permRed : .primary)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 7)
+            .padding(.vertical, 6)
             .background {
                 if isSelected {
                     Capsule()
-                        .fill(
-                            LinearGradient(
-                                colors: [Color.white.opacity(0.28), Color.white.opacity(0.12)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(Color.white.opacity(0.45), lineWidth: 0.8)
-                        )
-                        .shadow(color: .black.opacity(0.08), radius: 4, y: 2)
+                        .fill(Color.primary.opacity(0.10))
                         .matchedGeometryEffect(id: "ACTIVE_TAB_PILL", in: tabAnimation)
                 }
             }
