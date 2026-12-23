@@ -11,19 +11,25 @@ struct StopDetailCard: View {
             HStack(alignment: .center, spacing: 10) {
                 Image(systemName: "mappin.circle.fill")
                     .font(.title2)
-                    .foregroundStyle(Color(red: 0.89, green: 0.118, blue: 0.141))
+                    .foregroundStyle(Color(red: 0.94, green: 0.22, blue: 0.24))
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(stop.name)
                         .font(.headline)
+                        .foregroundStyle(.white)
                         .lineLimit(2)
-                    HStack(spacing: 5) {
+
+                    HStack(spacing: 6) {
+                        Text(stop.direction.title)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.78))
+
                         ForEach(stop.routes) { route in
                             Text(route.number)
-                                .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                                .font(.system(size: 10, weight: .bold, design: .rounded))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
+                                .padding(.vertical, 1.5)
                                 .background(Capsule().fill(route.color))
                         }
                     }
@@ -34,17 +40,19 @@ struct StopDetailCard: View {
                 Button(action: onClose) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.title2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.70))
+                        .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SpringPressButtonStyle(scale: 0.85))
             }
 
             Divider()
+                .overlay(Color.white.opacity(0.18))
 
             if estimates.isEmpty {
-                Text("Прямо сейчас в сторону этой остановки нет активных автобусов на линии.")
+                Text("Нет автобусов, которые сейчас едут к этой остановке в данном направлении.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.white.opacity(0.78))
                     .padding(.vertical, 4)
             } else {
                 VStack(spacing: 8) {
@@ -61,25 +69,29 @@ struct StopDetailCard: View {
                                     .background(Capsule().fill(est.bus.route.color))
 
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text("Направление: \(est.directionLabel)")
+                                    Text("Едет \(est.directionLabel)")
                                         .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.primary)
+                                        .foregroundStyle(.white)
                                     Text("\(est.bus.formattedStateNumber) • \(formattedDistance(est.distanceMeters))")
                                         .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(.white.opacity(0.75))
                                 }
 
                                 Spacer()
 
                                 Text("~\(est.etaMinutes) мин")
                                     .font(.subheadline.weight(.bold))
-                                    .foregroundStyle(est.bus.route.color)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .background(Capsule().fill(est.bus.route.color.opacity(0.85)))
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
-                            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(SpringPressButtonStyle(scale: 0.96))
                     }
                 }
             }

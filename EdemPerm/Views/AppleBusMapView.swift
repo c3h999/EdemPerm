@@ -191,11 +191,13 @@ struct AppleBusMapView: UIViewRepresentable {
         mapView.isPitchEnabled = true
         mapView.setRegion(BusMapViewModel.defaultRegion, animated: false)
         context.coordinator.attach(mapView: mapView)
+        context.coordinator.hideAttributionSubviews(in: mapView)
         return mapView
     }
 
     func updateUIView(_ mapView: MKMapView, context: Context) {
         context.coordinator.parent = self
+        context.coordinator.hideAttributionSubviews(in: mapView)
 
         if mapView.mapType != styleOption.mkMapType {
             mapView.mapType = styleOption.mkMapType
@@ -273,6 +275,20 @@ struct AppleBusMapView: UIViewRepresentable {
         func attach(mapView: MKMapView) {
             self.mapView = mapView
             startDisplayLink()
+        }
+
+        func hideAttributionSubviews(in mapView: MKMapView) {
+            for subview in mapView.subviews {
+                let name = String(describing: type(of: subview))
+                if name.contains("Attribution") || name.contains("AppleLogo") || name.contains("Logo") {
+                    subview.isHidden = true
+                    subview.alpha = 0
+                }
+            }
+        }
+
+        func mapViewDidFinishRenderingMap(_ mapView: MKMapView, fullyRendered: Bool) {
+            hideAttributionSubviews(in: mapView)
         }
 
         private func startDisplayLink() {

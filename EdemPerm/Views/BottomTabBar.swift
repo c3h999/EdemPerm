@@ -34,18 +34,18 @@ struct BottomTabBar: View {
     @Namespace private var tabAnimation
     @State private var tapCounts: [AppTab: Int] = [:]
 
-    private let permRed = Color(red: 0.89, green: 0.118, blue: 0.141)
+    private let permRed = Color(red: 0.92, green: 0.16, blue: 0.19)
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 4) {
             ForEach(AppTab.allCases) { tab in
                 tabButton(for: tab)
             }
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 5)
         .padding(.vertical, 5)
         .frame(maxWidth: .infinity)
-        .liquidGlassCapsule(interactive: true)
+        .liquidGlassCapsule()
     }
 
     private func tabButton(for tab: AppTab) -> some View {
@@ -54,15 +54,15 @@ struct BottomTabBar: View {
 
         return Button {
             tapCounts[tab] = bounceCount + 1
-            withAnimation(.spring(response: 0.30, dampingFraction: 0.76)) {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
                 selectedTab = tab
             }
         } label: {
-            VStack(spacing: 2) {
+            VStack(spacing: 2.5) {
                 ZStack(alignment: .topTrailing) {
                     Image(systemName: tab.icon)
-                        .font(.system(size: 18, weight: .semibold))
-                        .frame(height: 21)
+                        .font(.system(size: 19, weight: .semibold))
+                        .frame(height: 22)
                         .symbolEffect(.bounce, value: bounceCount)
 
                     if tab == .routes && activeBusCount > 0 {
@@ -77,21 +77,22 @@ struct BottomTabBar: View {
                 }
 
                 Text(tab.title)
-                    .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
+                    .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
-            .foregroundStyle(isSelected ? permRed : .primary)
+            .foregroundStyle(isSelected ? .white : .white.opacity(0.75))
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
+            .padding(.vertical, 7)
             .background {
                 if isSelected {
                     Capsule()
-                        .fill(Color.primary.opacity(0.10))
+                        .fill(Color.black.opacity(0.38))
                         .matchedGeometryEffect(id: "ACTIVE_TAB_PILL", in: tabAnimation)
                 }
             }
+            .contentShape(Capsule())
         }
-        .buttonStyle(SpringPressButtonStyle(scale: 0.90))
+        .buttonStyle(SpringPressButtonStyle(scale: 0.92))
     }
 }

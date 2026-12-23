@@ -1,47 +1,107 @@
 import SwiftUI
 
-struct TrueLiquidGlass: ViewModifier {
-    var isCircle: Bool = false
-    var cornerRadius: CGFloat? = nil
-    var interactive: Bool = true
+/// Readable smoked iOS Liquid Glass background that NEVER blocks touches on buttons inside it.
+struct SmokedLiquidGlass: ViewModifier {
+    enum ShapeKind {
+        case capsule
+        case circle
+        case roundedRect(CGFloat)
+    }
+
+    let shape: ShapeKind
 
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            if isCircle {
-                content.glassEffect(interactive ? .clear.interactive() : .clear, in: .circle)
-            } else if let r = cornerRadius {
-                content.glassEffect(interactive ? .clear.interactive() : .clear, in: .rect(cornerRadius: r))
-            } else {
-                content.glassEffect(interactive ? .clear.interactive() : .clear, in: .capsule)
+        content
+            .environment(\.colorScheme, .dark)
+            .background {
+                glassBackground
+                    .allowsHitTesting(false)
             }
-        } else {
-            if isCircle {
-                content
-                    .background(.ultraThinMaterial, in: Circle())
-                    .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
-            } else if let r = cornerRadius {
-                content
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: r, style: .continuous))
-                    .shadow(color: .black.opacity(0.16), radius: 12, y: 5)
+    }
+
+    @ViewBuilder
+    private var glassBackground: some View {
+        switch shape {
+        case .capsule:
+            if #available(iOS 26.0, *) {
+                Capsule()
+                    .fill(Color.black.opacity(0.46))
+                    .glassEffect(.regular, in: .capsule)
             } else {
-                content
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+                Capsule()
+                    .fill(.ultraThinMaterial)
+                    .overlay(Capsule().fill(Color.black.opacity(0.42)))
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [.white.opacity(0.24), .clear],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                ),
+                                lineWidth: 0.6
+                            )
+                    )
+                    .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
+            }
+        case .circle:
+            if #available(iOS 26.0, *) {
+                Circle()
+                    .fill(Color.black.opacity(0.46))
+                    .glassEffect(.regular, in: .circle)
+            } else {
+                Circle()
+                    .fill(.ultraThinMaterial)
+                    .overlay(Circle().fill(Color.black.opacity(0.42)))
+                    .overlay(
+                        Circle()
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [.white.opacity(0.24), .clear],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                ),
+                                lineWidth: 0.6
+                            )
+                    )
+                    .shadow(color: .black.opacity(0.28), radius: 10, y: 4)
+            }
+        case .roundedRect(let r):
+            if #available(iOS 26.0, *) {
+                RoundedRectangle(cornerRadius: r, style: .continuous)
+                    .fill(Color.black.opacity(0.56))
+                    .glassEffect(.regular, in: .rect(cornerRadius: r))
+            } else {
+                RoundedRectangle(cornerRadius: r, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay(RoundedRectangle(cornerRadius: r, style: .continuous).fill(Color.black.opacity(0.50)))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: r, style: .continuous)
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [.white.opacity(0.22), .clear],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                ),
+                                lineWidth: 0.6
+                            )
+                    )
+                    .shadow(color: .black.opacity(0.30), radius: 16, y: 6)
             }
         }
     }
 }
 
 extension View {
-    func liquidGlassCapsule(interactive: Bool = true) -> some View {
-        modifier(TrueLiquidGlass(isCircle: false, cornerRadius: nil, interactive: interactive))
+    func liquidGlassCapsule() -> some View {
+        modifier(SmokedLiquidGlass(shape: .capsule))
     }
 
-    func liquidGlassCircle(interactive: Bool = true) -> some View {
-        modifier(TrueLiquidGlass(isCircle: true, cornerRadius: nil, interactive: interactive))
+    func liquidGlassCircle() -> some View {
+        modifier(SmokedLiquidGlass(shape: .circle))
     }
 
     func liquidGlassCard(cornerRadius: CGFloat = 22) -> some View {
-        modifier(TrueLiquidGlass(isCircle: false, cornerRadius: cornerRadius, interactive: false))
+        modifier(SmokedLiquidGlass(shape: .roundedRect(cornerRadius)))
     }
 }

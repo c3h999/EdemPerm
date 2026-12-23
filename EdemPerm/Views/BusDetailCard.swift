@@ -18,10 +18,11 @@ struct BusDetailCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(bus.route.title)
                         .font(.headline)
+                        .foregroundStyle(.white)
                         .lineLimit(1)
                     Text(bus.routeName)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.75))
                         .lineLimit(1)
                 }
 
@@ -30,14 +31,16 @@ struct BusDetailCard: View {
                 Button(action: onClose) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.title2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.70))
+                        .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SpringPressButtonStyle(scale: 0.85))
             }
 
             Divider()
+                .overlay(Color.white.opacity(0.18))
 
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 infoBadge(
                     icon: "car.rear.fill",
                     label: "Госномер",
@@ -58,7 +61,7 @@ struct BusDetailCard: View {
             HStack {
                 Label("Сигнал: \(bus.formattedUpdateAge())", systemImage: "antenna.radiowaves.left.and.right")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.white.opacity(0.78))
 
                 Spacer()
 
@@ -67,10 +70,11 @@ struct BusDetailCard: View {
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(Capsule().fill(bus.route.color.opacity(0.15)))
-                        .foregroundStyle(bus.route.color)
+                        .background(Capsule().fill(bus.route.color))
+                        .foregroundStyle(.white)
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SpringPressButtonStyle(scale: 0.92))
             }
         }
         .padding(14)
@@ -81,16 +85,17 @@ struct BusDetailCard: View {
         VStack(alignment: .leading, spacing: 3) {
             Label(label, systemImage: icon)
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.white.opacity(0.70))
                 .lineLimit(1)
             Text(value)
                 .font(.caption.weight(.semibold))
+                .foregroundStyle(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }

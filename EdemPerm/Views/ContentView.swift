@@ -56,24 +56,23 @@ struct ContentView: View {
 
             if selectedTab == .routes {
                 routesTabView
-                    .transition(.opacity)
             } else if selectedTab == .schedule {
                 ScheduleView()
-                    .transition(.opacity)
             } else if selectedTab == .settings {
                 SettingsView()
-                    .transition(.opacity)
             }
-        }
-        // True bottom-aligned floating Liquid Glass tab bar right above Home Indicator
-        .overlay(alignment: .bottom) {
-            BottomTabBar(
-                selectedTab: $selectedTab,
-                activeBusCount: viewModel.allBuses.count
-            )
-            .padding(.horizontal, 12)
-            .padding(.bottom, 16)
-            .ignoresSafeArea(edges: .bottom)
+
+            // Full-height container ignoring bottom safe area so tab bar sits ~9pt above white Home Indicator
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                BottomTabBar(
+                    selectedTab: $selectedTab,
+                    activeBusCount: viewModel.allBuses.count
+                )
+                .padding(.horizontal, 12)
+                .padding(.bottom, 22)
+            }
+            .ignoresSafeArea(.container, edges: .bottom)
         }
         .preferredColorScheme(currentTheme.colorScheme)
         .onAppear {
@@ -136,6 +135,7 @@ struct ContentView: View {
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 14)
                                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(permRed))
+                                    .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             }
                             .buttonStyle(SpringPressButtonStyle(scale: 0.96))
                             .padding(.top, 6)
@@ -176,7 +176,7 @@ struct ContentView: View {
             )
             .ignoresSafeArea()
 
-            // Clean safe-area HUD overlays with generous clearance above the bottom tab bar
+            // Safe-area HUD overlays with generous clearance above the lowered bottom tab bar
             VStack(spacing: 8) {
                 routeFilterBar
                     .padding(.horizontal, 14)
@@ -209,7 +209,7 @@ struct ContentView: View {
                     mapActionButtons
                 }
                 .padding(.horizontal, 14)
-                .padding(.bottom, (viewModel.selectedBus == nil && selectedStop == nil) ? 74 : 10)
+                .padding(.bottom, (viewModel.selectedBus == nil && selectedStop == nil) ? 64 : 10)
 
                 if let selected = viewModel.selectedBus {
                     BusDetailCard(
@@ -224,7 +224,7 @@ struct ContentView: View {
                         }
                     )
                     .padding(.horizontal, 14)
-                    .padding(.bottom, 74)
+                    .padding(.bottom, 64)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 } else if let stop = selectedStop {
                     StopDetailCard(
@@ -244,7 +244,7 @@ struct ContentView: View {
                         }
                     )
                     .padding(.horizontal, 14)
-                    .padding(.bottom, 74)
+                    .padding(.bottom, 64)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -268,17 +268,18 @@ struct ContentView: View {
                     .font(.system(size: 14, weight: .semibold))
                 Text(weather.formattedTemp)
                     .font(.system(size: 13.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(.white)
                 if showWeatherDetails {
                     Text("• \(weather.descriptionRu), \(weather.windKmh) км/ч")
                         .font(.caption2.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.82))
                         .lineLimit(1)
                 }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .liquidGlassCapsule(interactive: true)
+            .liquidGlassCapsule()
+            .contentShape(Capsule())
         }
         .buttonStyle(SpringPressButtonStyle(scale: 0.92))
     }
@@ -310,7 +311,7 @@ struct ContentView: View {
             }
         }
         .padding(5)
-        .liquidGlassCapsule(interactive: true)
+        .liquidGlassCapsule()
     }
 
     private func filterChip(
@@ -330,17 +331,18 @@ struct ContentView: View {
                     .padding(.vertical, 1.5)
                     .background(
                         Capsule()
-                            .fill(isActive ? Color.white.opacity(0.28) : accentColor.opacity(0.90))
+                            .fill(isActive ? Color.white.opacity(0.28) : accentColor)
                     )
                     .foregroundStyle(.white)
             }
-            .foregroundStyle(isActive ? .white : .primary)
+            .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 7)
             .background(
                 Capsule()
-                    .fill(isActive ? accentColor : Color.clear)
+                    .fill(isActive ? accentColor : Color.white.opacity(0.08))
             )
+            .contentShape(Capsule())
         }
         .buttonStyle(SpringPressButtonStyle(scale: 0.92))
     }
@@ -353,27 +355,29 @@ struct ContentView: View {
                     sendMapCommand(.zoomIn)
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.primary)
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(.white)
                         .frame(width: 44, height: 42)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(SpringPressButtonStyle(scale: 0.82))
+                .buttonStyle(SpringPressButtonStyle(scale: 0.84))
 
                 Divider()
                     .frame(width: 24)
-                    .overlay(Color.primary.opacity(0.16))
+                    .overlay(Color.white.opacity(0.22))
 
                 Button {
                     sendMapCommand(.zoomOut)
                 } label: {
                     Image(systemName: "minus")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.primary)
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(.white)
                         .frame(width: 44, height: 42)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(SpringPressButtonStyle(scale: 0.82))
+                .buttonStyle(SpringPressButtonStyle(scale: 0.84))
             }
-            .liquidGlassCapsule(interactive: true)
+            .liquidGlassCapsule()
 
             // Refresh button
             Button {
@@ -384,10 +388,11 @@ struct ContentView: View {
             } label: {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(.white)
                     .rotationEffect(.degrees(refreshSpinAngle))
                     .frame(width: 44, height: 44)
-                    .liquidGlassCircle(interactive: true)
+                    .liquidGlassCircle()
+                    .contentShape(Circle())
             }
             .buttonStyle(SpringPressButtonStyle(scale: 0.85))
 
@@ -398,10 +403,11 @@ struct ContentView: View {
             } label: {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(.white)
                     .symbolEffect(.bounce, value: fitBounceCount)
                     .frame(width: 44, height: 44)
-                    .liquidGlassCircle(interactive: true)
+                    .liquidGlassCircle()
+                    .contentShape(Circle())
             }
             .buttonStyle(SpringPressButtonStyle(scale: 0.85))
 
@@ -415,10 +421,11 @@ struct ContentView: View {
             } label: {
                 Image(systemName: "location.fill")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(.white)
                     .symbolEffect(.bounce, value: locateBounceCount)
                     .frame(width: 44, height: 44)
-                    .liquidGlassCircle(interactive: true)
+                    .liquidGlassCircle()
+                    .contentShape(Circle())
             }
             .buttonStyle(SpringPressButtonStyle(scale: 0.85))
         }
