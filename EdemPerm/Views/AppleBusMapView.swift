@@ -58,12 +58,25 @@ private final class DirectionalRoutePolyline: MKPolyline {
 
 /// Draws sleek bordered route ribbons offset perpendicular to travel direction in screen space
 /// so opposite directions ALWAYS appear side-by-side without overlapping at ANY zoom!
-private final class ParallelRoutePolylineRenderer: MKPolylineRenderer {
-    let innerColor: UIColor
-    let casingColor: UIColor
-    let innerWidthPt: CGFloat
-    let casingExtraPt: CGFloat
-    let screenRightOffsetPt: CGFloat
+/// Inherits directly from MKOverlayRenderer (calling super.init(overlay:)) to avoid
+/// MKPolylineRenderer's ObjC initWithPolyline -> initWithOverlay dynamic dispatch trap.
+private final class ParallelRoutePolylineRenderer: MKOverlayRenderer {
+    private let routePolyline: MKPolyline?
+    private let innerCGColor: CGColor
+    private let casingCGColor: CGColor
+    private let innerWidthPt: CGFloat
+    private let casingExtraPt: CGFloat
+    private let screenRightOffsetPt: CGFloat
+
+    override init(overlay: MKOverlay) {
+        self.routePolyline = overlay as? MKPolyline
+        self.innerCGColor = UIColor.systemBlue.cgColor
+        self.casingCGColor = UIColor.black.cgColor
+        self.innerWidthPt = 3.2
+        self.casingExtraPt = 2.6
+        self.screenRightOffsetPt = 2.5
+        super.init(overlay: overlay)
+    }
 
     init(
         polyline: MKPolyline,
@@ -73,19 +86,21 @@ private final class ParallelRoutePolylineRenderer: MKPolylineRenderer {
         casingExtraPt: CGFloat = 2.6,
         screenRightOffsetPt: CGFloat = 2.5
     ) {
-        self.innerColor = innerColor
-        self.casingColor = casingColor
+        self.routePolyline = polyline
+        self.innerCGColor = innerColor.cgColor
+        self.casingCGColor = casingColor.cgColor
         self.innerWidthPt = innerWidthPt
         self.casingExtraPt = casingExtraPt
         self.screenRightOffsetPt = screenRightOffsetPt
-        super.init(polyline: polyline)
+        super.init(overlay: polyline)
     }
 
     override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
-        let count = polyline.pointCount
-        guard count >= 2 else { return }
+        guard let routePolyline else { return }
+        let count = routePolyline.pointCount
+        guard count >= 2, zoomScale > 0 else { return }
 
-        let mapPoints = polyline.points()
+        let mapPoints = routePolyline.points()
         let offsetInRendererUnits = screenRightOffsetPt / zoomScale
         let casingWidth = (innerWidthPt + casingExtraPt) / zoomScale
         let innerWidth = innerWidthPt / zoomScale
@@ -128,12 +143,12 @@ private final class ParallelRoutePolylineRenderer: MKPolylineRenderer {
         context.setLineJoin(.round)
 
         context.addPath(shiftedPath)
-        context.setStrokeColor(casingColor.cgColor)
+        context.setStrokeColor(casingCGColor)
         context.setLineWidth(casingWidth)
         context.strokePath()
 
         context.addPath(shiftedPath)
-        context.setStrokeColor(innerColor.cgColor)
+        context.setStrokeColor(innerCGColor)
         context.setLineWidth(innerWidth)
         context.strokePath()
 
@@ -235,29 +250,105 @@ private final class PermBusAnnotationView: MKAnnotationView {
 }
 
 private final class BusStop3DAnnotationView: MKAnnotationView {
-    private var hostingController: UIHostingController<PermBusStop3DView>?
-    private var lastSelected: Bool?
+    private static let normalImage: UIImage = renderShelterImage(size: 22, isSelected: false)
+    private static let selectedImage: UIImage = renderShelterImage(size: 29, isSelected: true)
+
+    private static func renderShelterImage(size: CGFloat, isSelected: Bool) -> UIImage {
+        let canvasSide: CGFloat = 34
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3.0
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: canvasSide, height: canvasSide), format: format)
+
+        return renderer.image { ctx in
+            let cg = ctx.cgContext
+            let offset = (canvasSide - size) / 2.0
+            let w = size
+            let h = size
+
+            // Ground shadow
+            cg.setFillColor(UIColor.black.withAlphaComponent(0.36).cgColor)
+            cg.fillEllipse(in: CGRect(
+                x: offset + w * 0.04,
+                y: offset + h * 0.76,
+                width: w * 0.92,
+                height: h * 0.22
+            ))
+
+            if isSelected {
+                cg.setShadow(offset: CGSize(width: 0, height: 1), blur: 3.5, color: UIColor(red: 0.89, green: 0.118, blue: 0.141, alpha: 0.70).cgColor)
+            } else {
+                cg.setShadow(offset: CGSize(width: 0, height: 1), blur: 1.5, color: UIColor.black.withAlphaComponent(0.30).cgColor)
+            }
+
+            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                CGPoint(x: offset + w * x, y: offset + h * y)
+            }
+
+            // Glass wall
+            let glass = CGMutablePath()
+            glass.move(to: pt(0.16, 0.34))
+            glass.addLine(to: pt(0.80, 0.20))
+            glass.addLine(to: pt(0.80, 0.78))
+            glass.addLine(to: pt(0.16, 0.90))
+            glass.closeSubpath()
+            cg.addPath(glass)
+            cg.setFillColor(UIColor(red: 0.52, green: 0.74, blue: 0.94, alpha: 0.78).cgColor)
+            cg.fillPath()
+            cg.addPath(glass)
+            cg.setStrokeColor(UIColor(red: 0.18, green: 0.22, blue: 0.28, alpha: 1.0).cgColor)
+            cg.setLineWidth(1.1)
+            cg.strokePath()
+
+            // Wooden bench
+            let bench = CGMutablePath()
+            bench.move(to: pt(0.24, 0.72))
+            bench.addLine(to: pt(0.72, 0.62))
+            bench.addLine(to: pt(0.77, 0.67))
+            bench.addLine(to: pt(0.29, 0.77))
+            bench.closeSubpath()
+            cg.addPath(bench)
+            cg.setFillColor(UIColor(red: 0.86, green: 0.56, blue: 0.28, alpha: 1.0).cgColor)
+            cg.fillPath()
+
+            // Metal pillars
+            cg.setStrokeColor(UIColor(red: 0.16, green: 0.20, blue: 0.26, alpha: 1.0).cgColor)
+            cg.setLineWidth(1.4)
+            cg.move(to: pt(0.16, 0.33)); cg.addLine(to: pt(0.16, 0.90))
+            cg.move(to: pt(0.48, 0.27)); cg.addLine(to: pt(0.48, 0.84))
+            cg.move(to: pt(0.80, 0.20)); cg.addLine(to: pt(0.80, 0.78))
+            cg.strokePath()
+
+            // Charcoal 3D roof
+            let roof = CGMutablePath()
+            roof.move(to: pt(0.06, 0.29))
+            roof.addLine(to: pt(0.78, 0.12))
+            roof.addLine(to: pt(0.94, 0.22))
+            roof.addLine(to: pt(0.24, 0.39))
+            roof.closeSubpath()
+            cg.addPath(roof)
+            cg.setFillColor(UIColor(red: 0.22, green: 0.26, blue: 0.32, alpha: 1.0).cgColor)
+            cg.fillPath()
+            cg.addPath(roof)
+            cg.setStrokeColor(UIColor.white.withAlphaComponent(0.65).cgColor)
+            cg.setLineWidth(0.8)
+            cg.strokePath()
+
+            // Perm red front fascia
+            let fascia = CGMutablePath()
+            fascia.move(to: pt(0.24, 0.39))
+            fascia.addLine(to: pt(0.94, 0.22))
+            fascia.addLine(to: pt(0.94, 0.30))
+            fascia.addLine(to: pt(0.24, 0.47))
+            fascia.closeSubpath()
+            cg.addPath(fascia)
+            cg.setFillColor(UIColor(red: 0.89, green: 0.118, blue: 0.141, alpha: 1.0).cgColor)
+            cg.fillPath()
+        }
+    }
 
     func configure(isSelected: Bool) {
-        if lastSelected == isSelected, hostingController != nil {
-            return
-        }
-        lastSelected = isSelected
-
-        let root = PermBusStop3DView(isSelected: isSelected)
-        if let host = hostingController {
-            host.rootView = root
-        } else {
-            let host = UIHostingController(rootView: root)
-            host.view.backgroundColor = .clear
-            host.view.isUserInteractionEnabled = false
-            addSubview(host.view)
-            hostingController = host
-        }
-
-        let size = CGSize(width: 30, height: 30)
-        hostingController?.view.frame = CGRect(origin: .zero, size: size)
-        self.frame = CGRect(origin: .zero, size: size)
+        self.image = isSelected ? Self.selectedImage : Self.normalImage
         self.centerOffset = CGPoint(x: 0, y: -4)
         self.backgroundColor = .clear
         self.canShowCallout = false
