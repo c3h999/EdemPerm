@@ -1,9 +1,8 @@
 import SwiftUI
-import UIKit
 
 struct SpringPressButtonStyle: ButtonStyle {
     var scale: CGFloat = 0.88
-    var haptic: Bool = true
+    var haptic: Bool = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -12,8 +11,7 @@ struct SpringPressButtonStyle: ButtonStyle {
             .animation(.spring(response: 0.24, dampingFraction: 0.55), value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
                 if pressed && haptic {
-                    let generator = UIImpactFeedbackGenerator(style: .light)
-                    generator.impactOccurred()
+                    Haptics.soft(0.3)
                 }
             }
     }

@@ -26,7 +26,6 @@ struct ContentView: View {
     @State private var locateBounceCount: Int = 0
     @State private var showUpdateSheet: Bool = false
 
-    @Namespace private var routeFilterAnimation
     private let permRed = Color(red: 0.89, green: 0.118, blue: 0.141)
 
     private var currentTheme: AppThemeOption {
@@ -332,66 +331,36 @@ struct ContentView: View {
     }
 
     private var routeFilterBar: some View {
-        HStack(spacing: 6) {
-            filterChip(
-                title: "Все",
-                count: viewModel.allBuses.count,
-                accentColor: permRed,
-                isActive: viewModel.activeFilter == nil
-            ) {
-                selectFilter(nil)
+        let filterItems: [TrackedRoute?] = [nil] + TrackedRoute.allCases.map { Optional($0) }
+        let filterBinding = Binding<TrackedRoute?>(
+            get: { viewModel.activeFilter },
+            set: { newRoute in
+                viewModel.activeFilter = newRoute
+                viewModel.selectedBusID = nil
+                selectedStop = nil
             }
+        )
 
-            ForEach(TrackedRoute.allCases) { route in
-                filterChip(
-                    title: route.number,
-                    count: viewModel.count(for: route),
-                    accentColor: route.color,
-                    isActive: viewModel.activeFilter == route
-                ) {
-                    if viewModel.activeFilter == route {
-                        selectFilter(nil)
-                    } else {
-                        selectFilter(route)
-                    }
-                }
+        return LiquidGlassPillBar(
+            items: filterItems,
+            selection: filterBinding,
+            height: 44,
+            onSelect: { route in
+                fitCamera(to: route)
             }
-        }
-        .padding(5)
-        .liquidGlassCapsule()
-    }
-
-    private func filterChip(
-        title: String,
-        count: Int,
-        accentColor: Color,
-        isActive: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
+        ) { route, isActive in
             HStack(spacing: 5) {
-                Text(title)
+                Text(route?.number ?? "Все")
                     .font(.system(size: 13.5, weight: isActive ? .bold : .semibold, design: .rounded))
-                    .foregroundStyle(isActive ? Color.white : Color.white.opacity(0.75))
-                Text("\(count)")
+                    .foregroundStyle(Color.white.opacity(isActive ? 1.0 : 0.78))
+                Text("\(route.map { viewModel.count(for: $0) } ?? viewModel.allBuses.count)")
                     .font(.system(size: 10.5, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 5.5)
                     .padding(.vertical, 1.5)
-                    .background(Capsule().fill(accentColor))
+                    .background(Capsule().fill(route?.color ?? permRed))
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 7)
-            .background {
-                if isActive {
-                    Capsule()
-                        .fill(Color.black.opacity(0.38))
-                        .matchedGeometryEffect(id: "ACTIVE_ROUTE_FILTER_PILL", in: routeFilterAnimation)
-                }
-            }
-            .contentShape(Capsule())
         }
-        .buttonStyle(SpringPressButtonStyle(scale: 0.92))
     }
 
     private var bottomMapButtons: some View {
@@ -445,12 +414,7 @@ struct ContentView: View {
         }
     }
 
-    private func selectFilter(_ route: TrackedRoute?) {
-        withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
-            viewModel.activeFilter = route
-            viewModel.selectedBusID = nil
-            selectedStop = nil
-        }
+    private func fitCamera(to route: TrackedRoute?) {
         let targetBuses = route == nil ? viewModel.allBuses : viewModel.allBuses.filter { $0.route == route }
         if !targetBuses.isEmpty {
             cameraController.setRegion(viewModel.regionFitting(targetBuses))

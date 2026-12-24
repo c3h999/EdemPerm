@@ -9,7 +9,6 @@ final class MapCameraController: NSObject, ObservableObject {
     private var targetDistance: CLLocationDistance?
     private var zoomDisplayLink: CADisplayLink?
     private var lastFrameTime: CFTimeInterval = 0
-    private let haptic = UIImpactFeedbackGenerator(style: .light)
 
     var minDistance: CLLocationDistance = 180
     private let maxDistance: CLLocationDistance = 320_000
@@ -30,7 +29,7 @@ final class MapCameraController: NSObject, ObservableObject {
 
     private func applyZoom(factor: Double) {
         guard let mapView else { return }
-        haptic.impactOccurred(intensity: 0.6)
+        Haptics.soft(0.25)
 
         let base = targetDistance ?? mapView.camera.centerCoordinateDistance
         let next = min(max(base * factor, minDistance), maxDistance)
@@ -219,12 +218,26 @@ private final class StopPointAnnotation: NSObject, MKAnnotation {
     }
 }
 
+private struct RouteTrack {
+    let coords: [CLLocationCoordinate2D]
+    let cum: [Double]
+    var length: Double { cum.last ?? 0 }
+}
+
+private struct TrackKey: Hashable {
+    let route: TrackedRoute
+    let toPerm: Bool
+}
+
 private struct SmoothedBusState {
+    var trackKey: TrackKey?
+    var currentS: Double
+    var targetS: Double
     var currentLat: Double
     var currentLon: Double
-    var currentCourse: Double
     var targetLat: Double
     var targetLon: Double
+    var currentCourse: Double
     var targetCourse: Double
     var speedMps: Double
     var lastRawLat: Double
@@ -239,8 +252,18 @@ private final class PermBusAnnotationView: MKAnnotationView {
     private var lastRenderedSelected: Bool = false
     private var lastRenderedSpeedMoving: Bool = false
 
-    func configure(bus: BusVehicle, smoothedCourse: Double, isSelected: Bool, mapHeading: Double, force: Bool = false) {
+    func configure(
+        bus: BusVehicle,
+        smoothedCourse: Double,
+        isSelected: Bool,
+        mapHeading: Double,
+        laneOffsetPt: CGFloat = 0,
+        force: Bool = false
+    ) {
         let relCourse = smoothedCourse - mapHeading
+        let phi = relCourse * .pi / 180.0
+        self.centerOffset = CGPoint(x: cos(phi) * laneOffsetPt, y: sin(phi) * laneOffsetPt)
+
         let isMoving = bus.speed > 2
         if !force &&
             abs(relCourse - lastRenderedCourse) < 0.8 &&
@@ -280,7 +303,6 @@ private final class PermBusAnnotationView: MKAnnotationView {
             let size = CGSize(width: isSelected ? 74 : 62, height: isSelected ? 86 : 74)
             host.view.frame = CGRect(origin: .zero, size: size)
             self.frame = CGRect(origin: .zero, size: size)
-            self.centerOffset = CGPoint(x: 0, y: 0)
         }
         self.backgroundColor = .clear
         self.canShowCallout = false
@@ -651,6 +673,155 @@ struct AppleBusMapView: UIViewRepresentable {
         private var stopAnnotationsByID: [String: StopPointAnnotation] = [:]
         private var currentMapHeading: Double = 0
 
+        private lazy var tracks: [TrackKey: RouteTrack] = {
+            var map: [TrackKey: RouteTrack] = [:]
+            for route in TrackedRoute.allCases {
+                guard let path = RoutePathsLoader.shared.path(for: route) else { continue }
+                if path.toPerm.count >= 2 {
+                    map[TrackKey(route: route, toPerm: true)] = Self.buildTrack(coords: path.toPerm)
+                }
+                if path.fromPerm.count >= 2 {
+                    map[TrackKey(route: route, toPerm: false)] = Self.buildTrack(coords: path.fromPerm)
+                }
+            }
+            return map
+        }()
+
+        private static func buildTrack(coords: [CLLocationCoordinate2D]) -> RouteTrack {
+            var cum: [Double] = [0]
+            cum.reserveCapacity(coords.count)
+            var total = 0.0
+            for i in 0..<(coords.count - 1) {
+                let a = coords[i]
+                let b = coords[i + 1]
+                let midLat = (a.latitude + b.latitude) * 0.5
+                let mLat = 111_132.0
+                let mLon = 111_320.0 * max(cos(midLat * .pi / 180.0), 0.1)
+                let dy = (b.latitude - a.latitude) * mLat
+                let dx = (b.longitude - a.longitude) * mLon
+                total += hypot(dx, dy)
+                cum.append(total)
+            }
+            return RouteTrack(coords: coords, cum: cum)
+        }
+
+        private func shortestAngleDiff(_ a: Double, _ b: Double) -> Double {
+            let d = abs((a - b).truncatingRemainder(dividingBy: 360.0))
+            return d > 180.0 ? 360.0 - d : d
+        }
+
+        private func project(_ coord: CLLocationCoordinate2D, on track: RouteTrack) -> (s: Double, dist: Double, bearing: Double)? {
+            guard track.coords.count >= 2 else { return nil }
+            let cosLat = max(cos(coord.latitude * .pi / 180.0), 0.1)
+            let mLat = 111_132.0
+            let mLon = 111_320.0 * cosLat
+
+            var bestDistSq = Double.greatestFiniteMagnitude
+            var bestS = 0.0
+            var bestBearing = 0.0
+
+            for i in 0..<(track.coords.count - 1) {
+                let a = track.coords[i]
+                let b = track.coords[i + 1]
+                let ax = (a.longitude - coord.longitude) * mLon
+                let ay = (a.latitude - coord.latitude) * mLat
+                let bx = (b.longitude - coord.longitude) * mLon
+                let by = (b.latitude - coord.latitude) * mLat
+                let dx = bx - ax
+                let dy = by - ay
+                let segLenSq = dx * dx + dy * dy
+                let t: Double = segLenSq > 1e-9 ? min(max(-(ax * dx + ay * dy) / segLenSq, 0.0), 1.0) : 0.0
+                let px = ax + t * dx
+                let py = ay + t * dy
+                let distSq = px * px + py * py
+                if distSq < bestDistSq {
+                    bestDistSq = distSq
+                    bestS = track.cum[i] + t * (track.cum[i + 1] - track.cum[i])
+                    if segLenSq > 1e-9 {
+                        bestBearing = (atan2(dx, dy) * 180.0 / .pi + 360.0).truncatingRemainder(dividingBy: 360.0)
+                    }
+                }
+            }
+            return (bestS, sqrt(bestDistSq), bestBearing)
+        }
+
+        private func point(at s: Double, on track: RouteTrack) -> (coord: CLLocationCoordinate2D, bearing: Double) {
+            guard track.coords.count >= 2 else {
+                return (track.coords.first ?? CLLocationCoordinate2D(), 0)
+            }
+            let clamped = min(max(s, 0.0), track.length)
+            var lo = 0
+            var hi = track.cum.count - 2
+            while lo < hi {
+                let mid = (lo + hi + 1) / 2
+                if track.cum[mid] <= clamped {
+                    lo = mid
+                } else {
+                    hi = mid - 1
+                }
+            }
+            let segStart = track.cum[lo]
+            let segEnd = track.cum[lo + 1]
+            let segLen = segEnd - segStart
+            let frac = segLen > 1e-6 ? min(max((clamped - segStart) / segLen, 0.0), 1.0) : 0.0
+            let a = track.coords[lo]
+            let b = track.coords[lo + 1]
+            let lat = a.latitude + (b.latitude - a.latitude) * frac
+            let lon = a.longitude + (b.longitude - a.longitude) * frac
+
+            let mLat = 111_132.0
+            let mLon = 111_320.0 * max(cos(lat * .pi / 180.0), 0.1)
+            let dx = (b.longitude - a.longitude) * mLon
+            let dy = (b.latitude - a.latitude) * mLat
+            let bearing = (atan2(dx, dy) * 180.0 / .pi + 360.0).truncatingRemainder(dividingBy: 360.0)
+            return (CLLocationCoordinate2D(latitude: lat, longitude: lon), bearing)
+        }
+
+        private func snapBus(_ bus: BusVehicle, previousKey: TrackKey?) -> (key: TrackKey, s: Double, bearing: Double)? {
+            let coord = bus.coordinate
+            let keys = [
+                TrackKey(route: bus.route, toPerm: true),
+                TrackKey(route: bus.route, toPerm: false)
+            ]
+
+            var candidates: [(key: TrackKey, s: Double, dist: Double, bearing: Double, angleDiff: Double)] = []
+            for key in keys {
+                guard let track = tracks[key], let proj = project(coord, on: track) else { continue }
+                if proj.dist <= 120.0 {
+                    let ad = shortestAngleDiff(bus.course, proj.bearing)
+                    candidates.append((key, proj.s, proj.dist, proj.bearing, ad))
+                }
+            }
+            guard !candidates.isEmpty else { return nil }
+
+            // If nearly stopped and previous track is still within 120m, keep previous direction
+            if bus.speed < 3, let prev = previousKey, let prevCand = candidates.first(where: { $0.key == prev }) {
+                return (prevCand.key, prevCand.s, prevCand.bearing)
+            }
+
+            // Direction hysteresis: keep previous track if still reasonably aligned
+            if let prev = previousKey,
+               let prevCand = candidates.first(where: { $0.key == prev && $0.angleDiff < 130.0 }) {
+                // Only switch if the other direction is dramatically better aligned and closer
+                let betterOther = candidates.first(where: { $0.key != prev && $0.angleDiff < 60.0 && prevCand.angleDiff > 100.0 })
+                if let better = betterOther {
+                    return (better.key, better.s, better.bearing)
+                }
+                return (prevCand.key, prevCand.s, prevCand.bearing)
+            }
+
+            let aligned = candidates.filter { $0.angleDiff < 100.0 }
+            if let best = (aligned.isEmpty ? candidates : aligned).min(by: { $0.dist < $1.dist }) {
+                return (best.key, best.s, best.bearing)
+            }
+            return nil
+        }
+
+        private func laneOffsetPt(for state: SmoothedBusState?) -> CGFloat {
+            guard state?.trackKey != nil else { return 0 }
+            return parent.isSingleRouteFiltered ? 3.2 : 2.5
+        }
+
         init(_ parent: AppleBusMapView) {
             self.parent = parent
         }
@@ -692,19 +863,6 @@ struct AppleBusMapView: UIViewRepresentable {
             displayLink = nil
         }
 
-        private func rightLaneCoordinate(lat: Double, lon: Double, course: Double) -> CLLocationCoordinate2D {
-            let meters = 5.0
-            let earthRadius = 6_371_000.0
-            let rightBearing = (course + 90.0) * .pi / 180.0
-            let latRad = lat * .pi / 180.0
-            let dLat = (meters * cos(rightBearing)) / earthRadius
-            let dLon = (meters * sin(rightBearing)) / (earthRadius * max(cos(latRad), 0.1))
-            return CLLocationCoordinate2D(
-                latitude: lat + dLat * 180.0 / .pi,
-                longitude: lon + dLon * 180.0 / .pi
-            )
-        }
-
         @objc private func handleFrame(_ link: CADisplayLink) {
             guard let mapView else { return }
             let now = CACurrentMediaTime()
@@ -720,31 +878,47 @@ struct AppleBusMapView: UIViewRepresentable {
                 guard let ann = busAnnotationsByID[id] else { continue }
 
                 let elapsedSincePing = now - state.anchorTime
-                if state.signalFresh && state.speedMps > 0.9 && elapsedSincePing < 10.0 {
-                    let dist = state.speedMps * dt
-                    let rad = state.targetCourse * .pi / 180.0
-                    let latRad = state.targetLat * .pi / 180.0
-                    state.targetLat += (dist * cos(rad) / earthRadius) * (180.0 / .pi)
-                    state.targetLon += (dist * sin(rad) / (earthRadius * max(cos(latRad), 0.1))) * (180.0 / .pi)
+                if let key = state.trackKey, let track = tracks[key] {
+                    if state.signalFresh && state.speedMps > 0.9 && elapsedSincePing < 10.0 {
+                        state.targetS = min(state.targetS + state.speedMps * dt, track.length)
+                    }
+                    state.currentS += (state.targetS - state.currentS) * posAlpha
+                    state.currentS = min(max(state.currentS, 0.0), track.length)
+
+                    let sample = point(at: state.currentS, on: track)
+                    state.targetCourse = sample.bearing
+
+                    let angleDelta = ((state.targetCourse - state.currentCourse + 540.0).truncatingRemainder(dividingBy: 360.0)) - 180.0
+                    state.currentCourse = (state.currentCourse + angleDelta * courseAlpha + 360.0).truncatingRemainder(dividingBy: 360.0)
+
+                    ann.coordinate = sample.coord
+                } else {
+                    if state.signalFresh && state.speedMps > 0.9 && elapsedSincePing < 10.0 {
+                        let dist = state.speedMps * dt
+                        let rad = state.targetCourse * .pi / 180.0
+                        let latRad = state.targetLat * .pi / 180.0
+                        state.targetLat += (dist * cos(rad) / earthRadius) * (180.0 / .pi)
+                        state.targetLon += (dist * sin(rad) / (earthRadius * max(cos(latRad), 0.1))) * (180.0 / .pi)
+                    }
+
+                    state.currentLat += (state.targetLat - state.currentLat) * posAlpha
+                    state.currentLon += (state.targetLon - state.currentLon) * posAlpha
+
+                    let angleDelta = ((state.targetCourse - state.currentCourse + 540.0).truncatingRemainder(dividingBy: 360.0)) - 180.0
+                    state.currentCourse = (state.currentCourse + angleDelta * courseAlpha + 360.0).truncatingRemainder(dividingBy: 360.0)
+
+                    ann.coordinate = CLLocationCoordinate2D(latitude: state.currentLat, longitude: state.currentLon)
                 }
 
-                state.currentLat += (state.targetLat - state.currentLat) * posAlpha
-                state.currentLon += (state.targetLon - state.currentLon) * posAlpha
-
-                let angleDelta = ((state.targetCourse - state.currentCourse + 540.0).truncatingRemainder(dividingBy: 360.0)) - 180.0
-                state.currentCourse = (state.currentCourse + angleDelta * courseAlpha + 360.0).truncatingRemainder(dividingBy: 360.0)
-
                 smoothedByID[id] = state
-
-                let coord = rightLaneCoordinate(lat: state.currentLat, lon: state.currentLon, course: state.currentCourse)
-                ann.coordinate = coord
 
                 if let view = mapView.view(for: ann) as? PermBusAnnotationView {
                     view.configure(
                         bus: ann.bus,
                         smoothedCourse: state.currentCourse,
                         isSelected: id == selectedID,
-                        mapHeading: currentMapHeading
+                        mapHeading: currentMapHeading,
+                        laneOffsetPt: laneOffsetPt(for: state)
                     )
                 }
             }
@@ -817,21 +991,43 @@ struct AppleBusMapView: UIViewRepresentable {
                 if let existingAnn = busAnnotationsByID[bus.id], var state = smoothedByID[bus.id] {
                     existingAnn.bus = bus
                     let moved = abs(state.lastRawLat - bus.latitude) > 1e-6 || abs(state.lastRawLon - bus.longitude) > 1e-6
-                    if moved {
-                        let distMeters = CLLocation(latitude: state.currentLat, longitude: state.currentLon)
-                            .distance(from: CLLocation(latitude: bus.latitude, longitude: bus.longitude))
-                        if distMeters > 1500 {
-                            state.currentLat = bus.latitude
-                            state.currentLon = bus.longitude
-                            state.currentCourse = bus.course
+                    let snapped = snapBus(bus, previousKey: state.trackKey)
+
+                    if let snap = snapped {
+                        let keyChanged = state.trackKey != snap.key
+                        state.trackKey = snap.key
+                        state.targetS = snap.s
+                        if keyChanged || abs(snap.s - state.currentS) > 2000.0 {
+                            state.currentS = snap.s
+                            state.currentCourse = snap.bearing
+                        }
+                        state.targetCourse = snap.bearing
+                        if moved {
+                            state.lastRawLat = bus.latitude
+                            state.lastRawLon = bus.longitude
+                            state.anchorTime = nowMono
                         }
                         state.targetLat = bus.latitude
                         state.targetLon = bus.longitude
-                        state.lastRawLat = bus.latitude
-                        state.lastRawLon = bus.longitude
-                        state.anchorTime = nowMono
+                    } else {
+                        state.trackKey = nil
+                        if moved {
+                            let distMeters = CLLocation(latitude: state.currentLat, longitude: state.currentLon)
+                                .distance(from: CLLocation(latitude: bus.latitude, longitude: bus.longitude))
+                            if distMeters > 1500 {
+                                state.currentLat = bus.latitude
+                                state.currentLon = bus.longitude
+                                state.currentCourse = bus.course
+                            }
+                            state.targetLat = bus.latitude
+                            state.targetLon = bus.longitude
+                            state.lastRawLat = bus.latitude
+                            state.lastRawLon = bus.longitude
+                            state.anchorTime = nowMono
+                        }
+                        state.targetCourse = bus.course
                     }
-                    state.targetCourse = bus.course
+
                     state.speedMps = speedMps
                     state.signalFresh = fresh
                     smoothedByID[bus.id] = state
@@ -842,20 +1038,38 @@ struct AppleBusMapView: UIViewRepresentable {
                             smoothedCourse: state.currentCourse,
                             isSelected: bus.id == selectedBusID,
                             mapHeading: currentMapHeading,
+                            laneOffsetPt: laneOffsetPt(for: state),
                             force: true
                         )
                     }
                 } else {
-                    let laneCoord = rightLaneCoordinate(lat: bus.latitude, lon: bus.longitude, course: bus.course)
-                    let ann = BusPointAnnotation(bus: bus, laneCoordinate: laneCoord)
+                    let snapped = snapBus(bus, previousKey: nil)
+                    let initialCoord: CLLocationCoordinate2D
+                    let initialCourse: Double
+                    let initialS: Double
+                    if let snap = snapped, let track = tracks[snap.key] {
+                        let sample = point(at: snap.s, on: track)
+                        initialCoord = sample.coord
+                        initialCourse = snap.bearing
+                        initialS = snap.s
+                    } else {
+                        initialCoord = bus.coordinate
+                        initialCourse = bus.course
+                        initialS = 0
+                    }
+
+                    let ann = BusPointAnnotation(bus: bus, laneCoordinate: initialCoord)
                     busAnnotationsByID[bus.id] = ann
                     smoothedByID[bus.id] = SmoothedBusState(
+                        trackKey: snapped?.key,
+                        currentS: initialS,
+                        targetS: initialS,
                         currentLat: bus.latitude,
                         currentLon: bus.longitude,
-                        currentCourse: bus.course,
                         targetLat: bus.latitude,
                         targetLon: bus.longitude,
-                        targetCourse: bus.course,
+                        currentCourse: initialCourse,
+                        targetCourse: initialCourse,
                         speedMps: speedMps,
                         lastRawLat: bus.latitude,
                         lastRawLon: bus.longitude,
@@ -934,8 +1148,16 @@ struct AppleBusMapView: UIViewRepresentable {
                 let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? PermBusAnnotationView)
                     ?? PermBusAnnotationView(annotation: busAnn, reuseIdentifier: id)
                 view.annotation = busAnn
-                let course = smoothedByID[busAnn.busID]?.currentCourse ?? busAnn.bus.course
-                view.configure(bus: busAnn.bus, smoothedCourse: course, isSelected: busAnn.busID == parent.selectedBusID, mapHeading: currentMapHeading, force: true)
+                let state = smoothedByID[busAnn.busID]
+                let course = state?.currentCourse ?? busAnn.bus.course
+                view.configure(
+                    bus: busAnn.bus,
+                    smoothedCourse: course,
+                    isSelected: busAnn.busID == parent.selectedBusID,
+                    mapHeading: currentMapHeading,
+                    laneOffsetPt: laneOffsetPt(for: state),
+                    force: true
+                )
                 return view
             }
             if let stopAnn = annotation as? StopPointAnnotation {
@@ -953,8 +1175,7 @@ struct AppleBusMapView: UIViewRepresentable {
             mapView.deselectAnnotation(view.annotation, animated: false)
             guard !(view.annotation is MKUserLocation) else { return }
 
-            let generator = UIImpactFeedbackGenerator(style: .light)
-            generator.impactOccurred()
+            Haptics.soft(0.3)
 
             if let busAnn = view.annotation as? BusPointAnnotation {
                 DispatchQueue.main.async {
@@ -989,8 +1210,15 @@ struct AppleBusMapView: UIViewRepresentable {
                 currentMapHeading = newHeading
                 for (id, ann) in busAnnotationsByID {
                     if let view = mapView.view(for: ann) as? PermBusAnnotationView {
-                        let course = smoothedByID[id]?.currentCourse ?? ann.bus.course
-                        view.configure(bus: ann.bus, smoothedCourse: course, isSelected: id == parent.selectedBusID, mapHeading: newHeading)
+                        let state = smoothedByID[id]
+                        let course = state?.currentCourse ?? ann.bus.course
+                        view.configure(
+                            bus: ann.bus,
+                            smoothedCourse: course,
+                            isSelected: id == parent.selectedBusID,
+                            mapHeading: newHeading,
+                            laneOffsetPt: laneOffsetPt(for: state)
+                        )
                     }
                 }
             }

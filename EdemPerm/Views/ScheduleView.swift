@@ -77,8 +77,9 @@ struct ScheduleView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 100)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(AppGlassBackground())
             .navigationTitle("Расписание")
+            .toolbarBackground(.hidden, for: .navigationBar)
         }
         .onReceive(timer) { date in
             now = date
@@ -167,7 +168,7 @@ struct ScheduleView: View {
                             .fill(
                                 isNext
                                 ? dep.route.color
-                                : (isPast ? Color.secondary.opacity(0.06) : Color.primary.opacity(0.06))
+                                : (isPast ? Color.primary.opacity(0.04) : Color.primary.opacity(0.07))
                             )
                     )
                     .overlay(
@@ -181,8 +182,7 @@ struct ScheduleView: View {
             }
         }
         .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .shadow(color: .black.opacity(0.05), radius: 6, y: 2)
+        .liquidGlassPanel(cornerRadius: 20)
     }
 
     private func countdownText(minutes: Int) -> String {

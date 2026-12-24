@@ -17,8 +17,8 @@ struct SettingsView: View {
     private let permRed = Color(red: 0.89, green: 0.118, blue: 0.141)
 
     private var appVersionText: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.5.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "8"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.5.1"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "9"
         return "\(ver) (\(build))"
     }
 
@@ -33,6 +33,7 @@ struct SettingsView: View {
                         title: { AppThemeOption(rawValue: $0)?.title ?? $0 }
                     )
                     .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+                    .listRowBackground(GlassRowBackground())
                 }
 
                 // Bottom Tab Bar customization
@@ -40,10 +41,12 @@ struct SettingsView: View {
                     Toggle("Вкладка «Карта»", isOn: $showMapTab)
                         .tint(permRed)
                         .disabled(!showScheduleTab)
+                        .listRowBackground(GlassRowBackground())
 
                     Toggle("Вкладка «Расписание»", isOn: $showScheduleTab)
                         .tint(permRed)
                         .disabled(!showMapTab)
+                        .listRowBackground(GlassRowBackground())
                 } header: {
                     Text("Нижний таббар")
                 } footer: {
@@ -58,6 +61,7 @@ struct SettingsView: View {
                         title: { MapStyleOption(rawValue: $0)?.title ?? $0 }
                     )
                     .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+                    .listRowBackground(GlassRowBackground())
                     .onAppear {
                         let resolved = MapStyleOption.resolved(from: mapStyleRaw)
                         if mapStyleRaw != resolved.rawValue {
@@ -67,12 +71,15 @@ struct SettingsView: View {
 
                     Toggle("Показывать линии маршрутов", isOn: $showRouteLines)
                         .tint(permRed)
+                        .listRowBackground(GlassRowBackground())
 
                     Toggle("Показывать остановки", isOn: $showBusStops)
                         .tint(permRed)
+                        .listRowBackground(GlassRowBackground())
 
                     Toggle("Показывать погоду на карте", isOn: $showWeatherPill)
                         .tint(permRed)
+                        .listRowBackground(GlassRowBackground())
                 }
 
                 // App Icon picker (5 Perm & New Year icons)
@@ -115,6 +122,7 @@ struct SettingsView: View {
                             .padding(.vertical, 4)
                         }
                         .buttonStyle(.plain)
+                        .listRowBackground(GlassRowBackground())
                     }
                 } header: {
                     Text("Иконка приложения")
@@ -129,9 +137,13 @@ struct SettingsView: View {
 
                 Section("О приложении") {
                     LabeledContent("Приложение", value: "Едем Пермь")
+                        .listRowBackground(GlassRowBackground())
                     LabeledContent("Маршруты", value: "530 • 175 • 153")
+                        .listRowBackground(GlassRowBackground())
                     LabeledContent("Источник ГЛОНАСС", value: "transport.permkrai.ru")
+                        .listRowBackground(GlassRowBackground())
                     LabeledContent("Версия", value: appVersionText)
+                        .listRowBackground(GlassRowBackground())
 
                     if let update = updateService.availableUpdate {
                         Button {
@@ -147,6 +159,7 @@ struct SettingsView: View {
                                     .foregroundStyle(permRed)
                             }
                         }
+                        .listRowBackground(GlassRowBackground())
                     } else {
                         Button {
                             Task { await updateService.checkForUpdates(silent: false) }
@@ -166,11 +179,15 @@ struct SettingsView: View {
                             }
                         }
                         .disabled(updateService.isChecking)
+                        .listRowBackground(GlassRowBackground())
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(AppGlassBackground())
             .contentMargins(.bottom, 96, for: .scrollContent)
             .navigationTitle("Настройки")
+            .toolbarBackground(.hidden, for: .navigationBar)
         }
     }
 
