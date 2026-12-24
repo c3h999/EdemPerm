@@ -251,11 +251,15 @@ private final class PermBusAnnotationView: MKAnnotationView {
     private var lastRenderedCourse: Double = -999
     private var lastRenderedSelected: Bool = false
     private var lastRenderedSpeedMoving: Bool = false
+    private var lastAppliedScale: CGFloat = 1.0
 
     func applyZoomScale(_ zoomScale: CGFloat, isSelected: Bool) {
         let effective = isSelected ? max(zoomScale, 0.78) : zoomScale
-        if abs(self.transform.a - effective) > 0.005 {
-            self.transform = CGAffineTransform(scaleX: effective, y: effective)
+        lastAppliedScale = effective
+        // NEVER set self.transform on MKAnnotationView (it shifts the annotation off the road in MapKit).
+        // Scale ONLY the centered child hosting view around its exact midpoint!
+        if let view = hostingController?.view, abs(view.transform.a - effective) > 0.005 {
+            view.transform = CGAffineTransform(scaleX: effective, y: effective)
         }
     }
 
@@ -302,6 +306,7 @@ private final class PermBusAnnotationView: MKAnnotationView {
             host.rootView = rootView
         } else {
             let host = UIHostingController(rootView: rootView)
+            host.safeAreaRegions = []
             host.view.backgroundColor = .clear
             host.view.isUserInteractionEnabled = false
             addSubview(host.view)
@@ -310,12 +315,17 @@ private final class PermBusAnnotationView: MKAnnotationView {
 
         if let host = hostingController {
             let size = CGSize(width: isSelected ? 74 : 62, height: isSelected ? 86 : 74)
-            if host.view.frame.size != size {
-                host.view.frame = CGRect(origin: .zero, size: size)
-            }
             if self.bounds.size != size {
                 self.bounds = CGRect(origin: .zero, size: size)
             }
+            if host.view.bounds.size != size {
+                host.view.bounds = CGRect(origin: .zero, size: size)
+            }
+            let mid = CGPoint(x: size.width / 2, y: size.height / 2)
+            if host.view.center != mid {
+                host.view.center = mid
+            }
+            host.view.transform = CGAffineTransform(scaleX: lastAppliedScale, y: lastAppliedScale)
         }
         self.backgroundColor = .clear
         self.canShowCallout = false
