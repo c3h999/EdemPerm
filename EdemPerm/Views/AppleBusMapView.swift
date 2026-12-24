@@ -252,17 +252,26 @@ private final class PermBusAnnotationView: MKAnnotationView {
     private var lastRenderedSelected: Bool = false
     private var lastRenderedSpeedMoving: Bool = false
 
+    func applyZoomScale(_ zoomScale: CGFloat, isSelected: Bool) {
+        let effective = isSelected ? max(zoomScale, 0.78) : zoomScale
+        if abs(self.transform.a - effective) > 0.005 {
+            self.transform = CGAffineTransform(scaleX: effective, y: effective)
+        }
+    }
+
     func configure(
         bus: BusVehicle,
         smoothedCourse: Double,
         isSelected: Bool,
         mapHeading: Double,
         laneOffsetPt: CGFloat = 0,
+        zoomScale: CGFloat = 1.0,
         force: Bool = false
     ) {
         let relCourse = smoothedCourse - mapHeading
         let phi = relCourse * .pi / 180.0
         self.centerOffset = CGPoint(x: cos(phi) * laneOffsetPt, y: sin(phi) * laneOffsetPt)
+        applyZoomScale(zoomScale, isSelected: isSelected)
 
         let isMoving = bus.speed > 2
         if !force &&
@@ -676,6 +685,16 @@ struct AppleBusMapView: UIViewRepresentable {
         private var smoothedByID: [String: SmoothedBusState] = [:]
         private var stopAnnotationsByID: [String: StopPointAnnotation] = [:]
         private var currentMapHeading: Double = 0
+        private var currentBusZoomScale: CGFloat = 0.72
+
+        private static func busZoomScale(for distance: CLLocationDistance) -> CGFloat {
+            let nearDist = 3_500.0
+            let farDist = 90_000.0
+            if distance <= nearDist { return 1.0 }
+            if distance >= farDist { return 0.50 }
+            let t = (log(distance) - log(nearDist)) / (log(farDist) - log(nearDist))
+            return CGFloat(1.0 - 0.50 * t)
+        }
 
         private lazy var tracks: [TrackKey: RouteTrack] = {
             var map: [TrackKey: RouteTrack] = [:]
@@ -836,6 +855,7 @@ struct AppleBusMapView: UIViewRepresentable {
 
         func attach(mapView: MKMapView) {
             self.mapView = mapView
+            self.currentBusZoomScale = Self.busZoomScale(for: mapView.camera.centerCoordinateDistance)
             startDisplayLink()
         }
 
@@ -922,7 +942,8 @@ struct AppleBusMapView: UIViewRepresentable {
                         smoothedCourse: state.currentCourse,
                         isSelected: id == selectedID,
                         mapHeading: currentMapHeading,
-                        laneOffsetPt: laneOffsetPt(for: state)
+                        laneOffsetPt: laneOffsetPt(for: state),
+                        zoomScale: currentBusZoomScale
                     )
                 }
             }
@@ -1043,6 +1064,7 @@ struct AppleBusMapView: UIViewRepresentable {
                             isSelected: bus.id == selectedBusID,
                             mapHeading: currentMapHeading,
                             laneOffsetPt: laneOffsetPt(for: state),
+                            zoomScale: currentBusZoomScale,
                             force: true
                         )
                     }
@@ -1160,6 +1182,7 @@ struct AppleBusMapView: UIViewRepresentable {
                     isSelected: busAnn.busID == parent.selectedBusID,
                     mapHeading: currentMapHeading,
                     laneOffsetPt: laneOffsetPt(for: state),
+                    zoomScale: currentBusZoomScale,
                     force: true
                 )
                 return view
@@ -1210,19 +1233,34 @@ struct AppleBusMapView: UIViewRepresentable {
 
         func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
             let newHeading = mapView.camera.heading
-            if abs(newHeading - currentMapHeading) > 1.0 {
+            let headingChanged = abs(newHeading - currentMapHeading) > 1.0
+            if headingChanged {
                 currentMapHeading = newHeading
+            }
+
+            let newScale = Self.busZoomScale(for: mapView.camera.centerCoordinateDistance)
+            let scaleChanged = abs(newScale - currentBusZoomScale) > 0.008
+            if scaleChanged {
+                currentBusZoomScale = newScale
+            }
+
+            if headingChanged || scaleChanged {
                 for (id, ann) in busAnnotationsByID {
                     if let view = mapView.view(for: ann) as? PermBusAnnotationView {
-                        let state = smoothedByID[id]
-                        let course = state?.currentCourse ?? ann.bus.course
-                        view.configure(
-                            bus: ann.bus,
-                            smoothedCourse: course,
-                            isSelected: id == parent.selectedBusID,
-                            mapHeading: newHeading,
-                            laneOffsetPt: laneOffsetPt(for: state)
-                        )
+                        if headingChanged {
+                            let state = smoothedByID[id]
+                            let course = state?.currentCourse ?? ann.bus.course
+                            view.configure(
+                                bus: ann.bus,
+                                smoothedCourse: course,
+                                isSelected: id == parent.selectedBusID,
+                                mapHeading: newHeading,
+                                laneOffsetPt: laneOffsetPt(for: state),
+                                zoomScale: currentBusZoomScale
+                            )
+                        } else {
+                            view.applyZoomScale(currentBusZoomScale, isSelected: id == parent.selectedBusID)
+                        }
                     }
                 }
             }
