@@ -123,28 +123,41 @@ struct AdaptiveLiquidGlassPanel: ViewModifier {
     }
 }
 
-/// Subtle Perm-branded ambient glow behind Schedule and Settings so glass panels refract rich color.
+/// Subtle, calm animated Perm-branded ambient glow behind Schedule and Settings.
 struct AppGlassBackground: View {
     private let permRed = Color(red: 0.89, green: 0.118, blue: 0.141)
     private let permBlue = Color(red: 0.15, green: 0.39, blue: 0.92)
+
+    @State private var drift = false
 
     var body: some View {
         ZStack {
             Color(.systemGroupedBackground)
 
             Circle()
-                .fill(permRed.opacity(0.28))
+                .fill(permRed.opacity(0.20))
                 .frame(width: 380, height: 380)
-                .blur(radius: 90)
-                .offset(x: -140, y: -260)
+                .blur(radius: 100)
+                .offset(
+                    x: drift ? -75 : -155,
+                    y: drift ? -190 : -270
+                )
 
             Circle()
-                .fill(permBlue.opacity(0.22))
+                .fill(permBlue.opacity(0.16))
                 .frame(width: 360, height: 360)
-                .blur(radius: 90)
-                .offset(x: 160, y: 220)
+                .blur(radius: 100)
+                .offset(
+                    x: drift ? 95 : 170,
+                    y: drift ? 160 : 240
+                )
         }
         .ignoresSafeArea()
+        .onAppear {
+            withAnimation(.easeInOut(duration: 14.0).repeatForever(autoreverses: true)) {
+                drift = true
+            }
+        }
     }
 }
 

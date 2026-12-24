@@ -35,27 +35,37 @@ enum AppTab: String, CaseIterable, Identifiable {
 struct BottomTabBar: View {
     @Binding var selectedTab: AppTab
     let visibleTabs: [AppTab]
+    var showLabels: Bool = true
 
     var body: some View {
         LiquidGlassPillBar(
             items: visibleTabs,
             selection: $selectedTab,
-            height: 62
+            height: showLabels ? 62 : 54
         ) { tab, isSelected in
-            VStack(spacing: 2.5) {
-                Image(systemName: isSelected ? tab.filledIcon : tab.icon)
-                    .font(.system(size: 20, weight: .semibold))
-                    .frame(height: 24)
-                    .symbolEffect(.bounce, value: isSelected)
+            if showLabels {
+                VStack(spacing: 2.5) {
+                    Image(systemName: isSelected ? tab.filledIcon : tab.icon)
+                        .font(.system(size: 20, weight: .semibold))
+                        .frame(height: 24)
+                        .symbolEffect(.bounce, value: isSelected)
 
-                Text(tab.title)
-                    .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    Text(tab.title)
+                        .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+                .foregroundStyle(Color.white.opacity(isSelected ? 1.0 : 0.80))
+            } else {
+                Image(systemName: isSelected ? tab.filledIcon : tab.icon)
+                    .font(.system(size: 22, weight: .semibold))
+                    .symbolEffect(.bounce, value: isSelected)
+                    .foregroundStyle(Color.white.opacity(isSelected ? 1.0 : 0.82))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .foregroundStyle(Color.white.opacity(isSelected ? 1.0 : 0.80))
         }
         .frame(maxWidth: visibleTabs.count <= 2 ? 260 : .infinity)
         .animation(.spring(response: 0.34, dampingFraction: 0.80), value: visibleTabs)
+        .animation(.spring(response: 0.34, dampingFraction: 0.80), value: showLabels)
     }
 }

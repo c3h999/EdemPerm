@@ -16,6 +16,7 @@ struct ContentView: View {
     @AppStorage("showWeatherPill") private var showWeatherPill: Bool = true
     @AppStorage("showMapTab") private var showMapTab: Bool = true
     @AppStorage("showScheduleTab") private var showScheduleTab: Bool = true
+    @AppStorage("showTabLabels") private var showTabLabels: Bool = true
 
     @State private var selectedTab: AppTab = .map
     @State private var selectedStop: BusStop? = nil
@@ -75,7 +76,8 @@ struct ContentView: View {
                 Spacer(minLength: 0)
                 BottomTabBar(
                     selectedTab: $selectedTab,
-                    visibleTabs: visibleTabs
+                    visibleTabs: visibleTabs,
+                    showLabels: showTabLabels
                 )
                 .padding(.horizontal, 12)
                 .padding(.bottom, 22)

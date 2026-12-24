@@ -301,8 +301,12 @@ private final class PermBusAnnotationView: MKAnnotationView {
 
         if let host = hostingController {
             let size = CGSize(width: isSelected ? 74 : 62, height: isSelected ? 86 : 74)
-            host.view.frame = CGRect(origin: .zero, size: size)
-            self.frame = CGRect(origin: .zero, size: size)
+            if host.view.frame.size != size {
+                host.view.frame = CGRect(origin: .zero, size: size)
+            }
+            if self.bounds.size != size {
+                self.bounds = CGRect(origin: .zero, size: size)
+            }
         }
         self.backgroundColor = .clear
         self.canShowCallout = false
